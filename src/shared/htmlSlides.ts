@@ -16,6 +16,7 @@ import { applyTableColumnWidths } from './paragraphs.js';
 import { chartFieldsFromHtml, chartToHtml } from './chartHtml.js';
 import { isChartBuildValue } from './chartBuild.js';
 import { compareDataAttrs, compareFromDataset } from './compare.js';
+import { normalizeHtmlLineHeights, normalizeStyleLineHeight } from './lineHeight.js';
 import { layoutMaster, placeNewPlaceholders, syncSlideWithLayoutMaster, type FixedLayout } from './layoutMasters.js';
 import {
   cssMediaBorder,
@@ -872,11 +873,13 @@ function mergedTimeline(previous: Slide, compiled: Slide, theirs = new Set<strin
       const kept = page.trigger.on === entry.trigger.on && entry.trigger.ref && present.has(entry.trigger.ref)
         ? entry.trigger.ref : null;
       // An equation build's every parameter is on the page, so the page's
-      // action stands; an appearance keeps what its markup cannot say.
-      const action = entry.action.type === 'appear' ? entry.action : page.action;
+      // action stands; an appearance keeps what its markup cannot say, and
+      // takes the effect its page states.
+      const action = entry.action.type === 'appear'
+        ? pageEffect(entry.action, page.action) : structuredClone(page.action);
       merged.push({
         ...structuredClone(entry),
-        action: structuredClone(action),
+        action,
         trigger: { ...page.trigger, ref: page.trigger.ref ?? kept },
       });
       continue;
@@ -896,6 +899,20 @@ function mergedTimeline(previous: Slide, compiled: Slide, theirs = new Set<strin
     merged.push({ ...entry, id: uniqueId(entry.id, ids) });
   }
   return merged;
+}
+
+/**
+ * A kept build's action with the effect the page states: the page names an
+ * effect and its time with `data-build-effect` / `data-build-duration`, so
+ * whatever it says (or no longer says) wins. A value a page cannot state —
+ * a by-paragraph reveal — stays as it was.
+ */
+function pageEffect(previous: TimelineEntry['action'], page: TimelineEntry['action']): TimelineEntry['action'] {
+  const { duration: _previousDuration, ...rest } = structuredClone(previous);
+  if (isEffectName(page.value)) {
+    return { ...rest, value: page.value, ...(page.duration !== undefined ? { duration: page.duration } : {}) };
+  }
+  return { ...rest, value: isEffectName(previous.value) ? null : previous.value };
 }
 
 /* --- what a page was exported from ---------------------------------------- */
@@ -963,8 +980,12 @@ function elementFingerprint(element: SlideElement, build: string): string {
 /** An object's first appearance, as `data-build` states it. */
 function buildSpec(slide: Slide, elementId: string): string {
   const entry = slide.timeline.find((candidate) => candidate.action.type === 'appear' && candidate.action.target === elementId);
-  const spec = (entry ? `${entry.trigger.on}+${entry.trigger.delay}@${entry.trigger.ref ?? ''}` : '')
-    + equationBuildSpec(slide, elementId);
+  let spec = entry ? `${entry.trigger.on}+${entry.trigger.delay}@${entry.trigger.ref ?? ''}` : '';
+  // An effect is part of what the page states, so a change to it is a change
+  // to the object; without one the spec is what it always was, so pages
+  // exported before effects existed still match.
+  if (entry && isEffectName(entry.action.value)) spec += `~${entry.action.value}/${entry.action.duration ?? ''}`;
+  spec += equationBuildSpec(slide, elementId);
   // A code block's line steps are stated by its page as well; said only when
   // there are some, so every other object's fingerprint is what it was.
   const lines = slide.timeline.find((candidate) => candidate.action.type === 'lines' && candidate.action.target === elementId);
@@ -1513,11 +1534,11 @@ export function elementFromNode(
     type: 'text',
     // A list is one text object; without its own tag around the items the
     // markers and indentation would not survive into the deck.
-    html: node.tag === 'ul' || node.tag === 'ol'
+    html: normalizeHtmlLineHeights(node.tag === 'ul' || node.tag === 'ol'
       ? `<${node.tag}>${node.html.trim()}</${node.tag}>`
       // A deck text box's own markup is kept exactly: the player shows it
       // pre-wrap, so even a trailing space is something it holds.
-      : node.preformatted ? node.html : node.html.trim(),
+      : node.preformatted ? node.html : node.html.trim()),
     align: alignFrom(node.attrs.textAlign),
     valign: valignFrom(node.dataset.valign),
     ...(contentStyle ? { contentStyle } : {}),
@@ -2061,7 +2082,10 @@ function pickStyle(style: Record<string, string>): Record<string, string> {
     // `--curl-*` are a curved (paper) shadow's settings, read by player.css.
     if ((PRESENTATIONAL_STYLE.has(property) || property.startsWith('--curl-')) && value) kept[property] = value;
   }
-  return kept;
+  // A foreign page is measured from its computed style, which states every
+  // line height in px: kept as a length, the box's lines would stop following
+  // its type size the moment someone changed it.
+  return normalizeStyleLineHeight(kept);
 }
 
 function valignFrom(value: string | undefined): 'top' | 'middle' | 'bottom' {

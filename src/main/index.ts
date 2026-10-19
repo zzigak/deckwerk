@@ -23,6 +23,7 @@ import { importMeshPage } from './meshPage.js';
 import { fetchPaperCard } from './paperCard.js';
 import type { PaperCard, PaperCardJob } from '@shared/paperCard.js';
 import { registerDeckAssetIpc } from './deckAssetsIpc.js';
+import { injectWebBridgeRuntime } from '@shared/webBridge.js';
 import { IPC } from '@shared/ipc.js';
 import type {
   AgentContextDraft,
@@ -59,8 +60,10 @@ import {
   derivedAssetPath,
   importAsset,
   importImageBuffer,
+  importWebPage,
   loadDeck,
   loadTheme,
+  originalAssetPath,
   resolveAsset,
   saveDeck,
   saveSpeakerNotes,
@@ -77,6 +80,8 @@ import { importKeynote } from './keynoteImport.js';
 import { importPowerPoint } from './pptxImport.js';
 import { loadDeckHistory, saveDeckHistory } from './deckHistoryStore.js';
 import { serializeSpeakerNotes, SPEAKER_NOTES_FILE } from '@shared/speakerNotes.js';
+import { originalDownloadName } from '@shared/media.js';
+import { copyFileStreamed } from './copyFileStreamed.js';
 import { HTML_EDIT_DIR, isAuthoringFileName, readSettledFile, writeHtmlScope } from './htmlAuthoring.js';
 import { AGENT_GUIDE_FILE, defaultLauncherPath, writeAgentGuide } from './agentGuide.js';
 import { replaceFileAtomically } from './agentRuntime.js';
@@ -990,7 +995,11 @@ function registerHandlers(): void {
         // Foreign-shaped src; fall through to import.
       }
       try {
-        const imported = await importAsset(s.dir, asset.absPath);
+        // A web element's page is a document, not media: importAsset
+        // refuses it, and it belongs under assets/web/.
+        const imported = /^assets\/web\/[^/]+\.x?html?$/i.test(asset.src)
+          ? await importWebPage(s.dir, asset.absPath, injectWebBridgeRuntime)
+          : await importAsset(s.dir, asset.absPath);
         map.set(asset.src, imported.src);
       } catch (err) {
         // Source deck gone since the copy. The element still pastes; its
@@ -1014,6 +1023,27 @@ function registerHandlers(): void {
   ipcMain.handle(IPC.assetProbe, async (event, src: string) => {
     const s = requireSession(event);
     return probeMedia(resolveAsset(s.dir, src));
+  });
+
+  // "Download original…": the file the author dropped, not the PNG or H.264
+  // copy the slide shows, and never cropped or masked — those are display.
+  ipcMain.handle(IPC.assetSaveOriginal, async (
+    event,
+    src: string,
+    operationId?: string,
+  ): Promise<string | null> => {
+    const s = requireSession(event);
+    const original = originalAssetPath(s.dir, src);
+    const name = originalDownloadName(original);
+    const target = await showSaveDialog({
+      title: 'Download original',
+      buttonLabel: 'Save',
+      defaultPath: name,
+    });
+    if (target.canceled || !target.filePath) return null;
+    reportOperation(event, operationId, `Copying ${name} to ${basename(target.filePath)}`);
+    await copyFileStreamed(original, target.filePath);
+    return target.filePath;
   });
 
   ipcMain.handle(IPC.displayList, () => {

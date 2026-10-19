@@ -1,6 +1,6 @@
 {
   "name": "deckwerk",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Cross-platform WYSIWYG slide editor with first-class video support",
   "author": "Vincent Sitzmann <sitzmann@mit.edu>",
   "main": "out/main/index.js",
@@ -75,7 +75,6 @@
     "katex": "^0.18.4",
     "libheif-js": "^1.19.8",
     "meshoptimizer": "^1.2.0",
-    "qrcode-generator": "^2.0.4",
     "shiki": "^4.5.0",
     "three": "^0.170.0",
     "ws": "^8.21.3",

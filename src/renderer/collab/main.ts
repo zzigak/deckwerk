@@ -45,7 +45,7 @@ import { TimelinePanel } from '../editor/timelinePanel.js';
 import { CollabBridge } from './collabBridge.js';
 import { createConnectionNotice } from './connectionNotice.js';
 import { createDeckOnServer, folderOf, importKeynoteToServer, importPowerPointToServer, showDeckPicker, showShareDialog } from './deckPicker.js';
-import { installNetApi } from './netApi.js';
+import { downloadOriginalAsset, installNetApi } from './netApi.js';
 import { PresenceOverlay } from './presenceOverlay.js';
 import { PresenceBar, isAgentPeer } from './presenceBar.js';
 import { ChatPanel } from './chatPanel.js';
@@ -55,6 +55,9 @@ import { captureEditorView, decodeEditorView, encodeEditorView, restoreEditorVie
 import { createDeckNameField, type DeckNameField } from './deckNameField.js';
 import { AgentPanel } from '../editor/agentPanel.js';
 import { createChartInsertPicker } from '../editor/chartCreation.js';
+import { agentConnectPrompt } from './agentPrompt.js';
+import { RemoteReceiver } from './remoteControl.js';
+import { isPhone, rememberShell, shellUrl, wantsMobileShell } from './mobileShell.js';
 import { startPresenting } from './presentOverlay.js';
 import { rangeForSlideSelection } from '@shared/presentationRange.js';
 import { setRenderInvariantChecks } from '../editor/renderInvariants.js';
@@ -174,6 +177,11 @@ async function fetchServerConfig(deck?: string | null): Promise<ServerConfig> {
 /* --- deck selection -------------------------------------------------------- */
 
 const deckId = new URLSearchParams(location.search).get('deck');
+// A phone opens a deck in the phone client, unless its person chose this editor.
+if (deckId && wantsMobileShell()) {
+  location.replace(shellUrl('mobile'));
+  throw new Error('a phone — opening the phone client');
+}
 const initialView = decodeEditorView(new URLSearchParams(location.search).get('view'));
 let initialViewPending = initialView !== null;
 
@@ -234,8 +242,9 @@ const store = new EditorStore(emptyDeck('Connecting…'));
 setSlideColorSource(() => slideColors(store.slide));
 // Development builds verify after every in-place patch that the canvas DOM
 // still matches a fresh render of the deck, and report any property the two
-// paths disagree about. See renderInvariants.ts.
-setRenderInvariantChecks(import.meta.env.DEV);
+// paths disagree about. See renderInvariants.ts. The test builds turn it on
+// too (VITE_RENDER_INVARIANTS), so the fuzz walks fail on what it reports.
+setRenderInvariantChecks(import.meta.env.DEV || import.meta.env.VITE_RENDER_INVARIANTS === '1');
 setSelectionInvariantChecks(import.meta.env.DEV);
 const canvas = new EditorCanvas(el('canvas'), store);
 el('canvas').addEventListener(CANVAS_NOTICE_EVENT, (event) => {
@@ -511,6 +520,7 @@ const bridge = new CollabBridge(wsUrl, undefined, {
     } else {
       delete document.documentElement.dataset.collabReady;
       connectionNotice.showDisconnected();
+      remote.disconnected();
     }
   },
   onEditsDiscarded: (count) => {
@@ -531,9 +541,20 @@ const bridge = new CollabBridge(wsUrl, undefined, {
     setStatusMessage(reason);
     connectionNotice.showEnded(reason);
   },
+  onRemote: (message) => remote.handle(message),
 });
 
 store.onLocalEdit = bridge.localEdit;
+
+// Somebody presenting can hand this tab their remote (remoteControl.ts).
+const remote = new RemoteReceiver({
+  send: (message) => bridge.sendRemote(message),
+  deck: () => store.get().deck,
+  subscribeDeck: (listener) => store.subscribe(listener),
+  themeCss: () => cssEditor.getValue(),
+  resolveSrc: (src) => window.api.assetUrl(src),
+  onStatus: setStatusMessage,
+});
 
 /* --- shared shell wiring --------------------------------------------------- */
 
@@ -546,6 +567,8 @@ const shellDeps: ShellDeps = {
   setStatusMessage,
   runOperation,
   currentThemeCss: () => cssEditor.getValue(),
+  // The browser's own downloads show progress and where the file went.
+  downloadOriginal: { label: 'Download original', run: (element) => downloadOriginalAsset(deckId!, element.src) },
   undo: () => bridge.undo(store.get().deck),
   redo: () => bridge.redo(store.get().deck),
 };
@@ -647,22 +670,14 @@ canvas.onTextEditModeChange = (elementId) => {
  * navigator.clipboard only exists in secure contexts; joiners load this page
  * over plain http on the LAN, so fall back to the legacy execCommand path.
  */
-/**
- * The one line a person runs to bring their own agent into this deck: fetch
- * the server's own bridge and run it with Node. The page's origin is the
- * address that reaches the server from their machine — the tailnet name they
- * opened, not a loopback the server prints.
- */
-function localAgentConnectCommand(deck: string, participantId: string): string {
-  return `curl -fsSL ${location.origin}/deckwerk-connect.mjs -o deckwerk-connect.mjs `
-    + `&& node deckwerk-connect.mjs '${localAgentSessionUrl(deck, participantId)}'`;
-}
-
-function localAgentSessionUrl(deck: string, participantId: string): string {
-  const session = new URL(location.origin);
-  session.searchParams.set('deck', deck);
-  session.searchParams.set('agent', participantId);
-  return session.href;
+/** The Agent prompt for this deck as it is titled now. */
+function currentAgentPrompt(): string {
+  return agentConnectPrompt({
+    origin: location.origin,
+    deckId: deckId!,
+    title: welcomed ? store.get().deck.title : deckId!,
+    participantId: agentPanelBrowserApi?.participantId ?? '',
+  });
 }
 
 async function copyText(text: string): Promise<void> {
@@ -707,7 +722,7 @@ async function exportPdf(): Promise<void> {
  * exactly as the desktop app does: a selection of two or more slides starts at
  * the first and ends the show after the last.
  */
-function startPresentation(speakerView = false, pairPhone = false): void {
+function startPresentation(speakerView = false): void {
   // present.html and its bundle are served by the collab server; with the
   // server gone the iframe would load nothing — a white overlay with no
   // explanation. Refuse with the reason instead.
@@ -721,8 +736,8 @@ function startPresentation(speakerView = false, pairPhone = false): void {
   startPresenting(
     deckId!,
     range?.start ?? slideIndex,
-    () => ({ deck: store.get().deck, themeCss: cssEditor.getValue() }),
-    { endSlideIndex: range?.end, speakerView, onStatus: setStatusMessage, pairPhone },
+    () => ({ deck: store.get().deck, themeCss: cssEditor.getValue(), hostClientId: bridge.clientId }),
+    { endSlideIndex: range?.end, speakerView, onStatus: setStatusMessage },
   );
 }
 
@@ -968,10 +983,25 @@ function buildToolbar(): void {
     compactSecondaryEntries.push({ label: 'Share…', action: share });
   }
   if (serverConfig.agentPanel?.enabled) {
-    const toggleAgentPanel = (): void => agentPanel?.toggle();
-    const agentLabel = serverConfig.agentPanel.personal || serverConfig.agentPanel.mode === 'local'
-      ? 'Agent…'
-      : 'Shared Agent';
+    const local = serverConfig.agentPanel.personal || serverConfig.agentPanel.mode === 'local';
+    // A person's own agent: the click copies the prompt that has the agent
+    // connect itself, and opens the panel that shows when it has.
+    const toggleAgentPanel = (): void => {
+      if (!agentPanel) return;
+      if (!local) {
+        agentPanel.toggle();
+        return;
+      }
+      if (!agentPanel.element.hidden) {
+        agentPanel.hide();
+        return;
+      }
+      agentPanel.setConnectCommand(currentAgentPrompt());
+      void agentPanel.copyConnectCommand().then((copied) => setStatusMessage(copied
+        ? 'Agent prompt copied — paste it into your agent, and it connects itself to this deck.'
+        : 'Could not copy the agent prompt — select it in the Agent panel and copy it from there.'));
+    };
+    const agentLabel = local ? 'Agent…' : 'Shared Agent';
     const agent = barButton(
       agentLabel,
       toggleAgentPanel,
@@ -1023,6 +1053,16 @@ function buildToolbar(): void {
       ),
     });
   }
+  // The editor on a phone is a choice somebody made; offer the way back.
+  if (isPhone()) {
+    compactSecondaryEntries.push({
+      label: 'Phone view',
+      action: () => {
+        rememberShell('mobile');
+        location.assign(shellUrl('mobile'));
+      },
+    });
+  }
   if (compactSecondaryEntries.length > 0) {
     compactSecondary = createToolbarPicker('More', compactSecondaryEntries);
     compactSecondary.classList.add('toolbar-compact-secondary-action');
@@ -1035,11 +1075,7 @@ function buildToolbar(): void {
     createToolbarSplitButton(
       'Present',
       () => startPresentation(),
-      [
-        { label: 'Present in Speaker View', action: () => startPresentation(true) },
-        // The QR comes up on the presentation itself; it closes once a phone joins.
-        { label: 'Present with phone remote', action: () => startPresentation(false, true) },
-      ],
+      [{ label: 'Present in Speaker View', action: () => startPresentation(true) }],
       { variant: 'primary', menuLabel: 'Presentation options' },
     ),
   );
@@ -1136,7 +1172,7 @@ void fetchServerConfig(deckId).then((config) => {
       api: agentPanelBrowserApi.api,
       currentDeckPath: () => deckId,
       title: config.agentPanel.name,
-      connectCommand: localAgentConnectCommand(deckId!, agentPanelBrowserApi.participantId),
+      connectCommand: currentAgentPrompt(),
     });
     // The bridge a person starts from that panel pairs with this browser's
     // selection through the participant id announced in the hello.

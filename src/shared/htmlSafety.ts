@@ -164,6 +164,15 @@ const TAG_FORMAT_STYLES: Record<string, Array<[string, string]>> = {
 };
 
 /**
+ * A paragraph's own line spacing, as the Line spacing control writes it: a
+ * unitless ratio on a block. What Chromium copies when it restructures blocks
+ * is the computed value, which is always a length, and lands on runs too.
+ */
+function isLineSpacing(node: HTMLElement): boolean {
+  return node.matches('p, li, div') && /^\d*\.?\d+$/.test(node.style.lineHeight.trim());
+}
+
+/**
  * Drop the box-level declarations (see PASTE_LAYOUT_PROPERTIES) from every
  * styled node under `root`, and unwrap a span that has nothing left to say.
  *
@@ -173,16 +182,51 @@ const TAG_FORMAT_STYLES: Record<string, Array<[string, string]>> = {
  * hanging indent turns up as `text-indent: -1.4em` on an inline run. Node
  * identity is preserved (styles are edited, wrappers replaced by their own
  * children), so a live caret inside the text stays where it was.
+ *
+ * `keepLineSpacing` keeps a paragraph's own line spacing (see isLineSpacing):
+ * a Return in a paragraph with spacing 1.6 makes another one with spacing 1.6,
+ * and that is the author's, not Chromium's. Paste keeps none of it.
  */
-export function stripLayoutDeclarations(root: ParentNode): boolean {
+export function stripLayoutDeclarations(
+  root: ParentNode,
+  options: { keepLineSpacing?: boolean } = {},
+): boolean {
   let changed = false;
   for (const node of [...root.querySelectorAll<HTMLElement>('[style]')]) {
     if (node.matches(PASTE_LAYOUT_KEPT) || !node.style) continue;
     for (const property of PASTE_LAYOUT_PROPERTIES) {
       if (!node.style.getPropertyValue(property)) continue;
+      if (options.keepLineSpacing && property === 'line-height' && isLineSpacing(node)) continue;
       node.style.removeProperty(property);
       changed = true;
     }
+    if (node.getAttribute('style')?.trim()) continue;
+    node.removeAttribute('style');
+    if (node.tagName === 'SPAN' && node.attributes.length === 0) node.replaceWith(...node.childNodes);
+  }
+  return changed;
+}
+
+/**
+ * Drop the size auto-fit wrote on a box (`fitted`, the `font-size` on its
+ * `.text-content`) wherever a run below `root` repeats it, and unwrap a span
+ * that has nothing left to say.
+ *
+ * Chromium's block joins wrap the text they move in the computed style it had,
+ * and in an auto-fit box that includes the fitted size: Backspace at the start
+ * of a paragraph left the joined text at `font-size: 13.8px` while the box
+ * fitted itself to 16.5px, and saved it so. No author writes the exact
+ * fitted size, so a run that repeats it is the fit baked in by a join.
+ */
+export function stripFittedFontSize(root: ParentNode, fitted: string): boolean {
+  const size = Number.parseFloat(fitted);
+  if (!Number.isFinite(size) || !fitted.trim().endsWith('px')) return false;
+  let changed = false;
+  for (const node of [...root.querySelectorAll<HTMLElement>('[style]')]) {
+    const own = node.style.getPropertyValue('font-size').trim();
+    if (!own.endsWith('px') || Math.abs(Number.parseFloat(own) - size) > 0.05) continue;
+    node.style.removeProperty('font-size');
+    changed = true;
     if (node.getAttribute('style')?.trim()) continue;
     node.removeAttribute('style');
     if (node.tagName === 'SPAN' && node.attributes.length === 0) node.replaceWith(...node.childNodes);

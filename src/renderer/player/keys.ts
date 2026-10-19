@@ -10,8 +10,6 @@ export interface KeyHandlers {
   onNext?: () => void;
   onPrev?: () => void;
   onHome?: () => void;
-  /** Blank toggled from the keyboard, for a shell that reports blanking elsewhere. */
-  onBlank?: () => void;
 }
 
 export function bindPresentKeys(
@@ -53,8 +51,7 @@ export function bindPresentKeys(
       case 'b':
       case 'B':
         e.preventDefault();
-        if (handlers.onBlank) handlers.onBlank();
-        else player.toggleBlank();
+        player.toggleBlank();
         break;
       case 'Escape':
         e.preventDefault();

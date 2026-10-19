@@ -34,6 +34,7 @@ export const IPC = {
   clipboardWrite: 'clipboard:write',
   clipboardRead: 'clipboard:read',
   assetProbe: 'asset:probe',
+  assetSaveOriginal: 'asset:saveOriginal',
   presentOpen: 'present:open',
   displayList: 'display:list',
   presentCursor: 'present:cursor',
@@ -137,8 +138,6 @@ export interface PresentationState {
   slideStartedAt: number;
   /** Inclusive bounds when presenting a multi-slide rail selection. */
   range?: { start: number; end: number };
-  /** The audience screen is blanked (B). Reported so a phone remote can show it. */
-  blank?: boolean;
 }
 
 export interface DisplayInfo {

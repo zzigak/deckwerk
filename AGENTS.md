@@ -55,24 +55,6 @@ A change to that loop — the export, the compile, the sync, the bridge, `./deck
 — adds its case to the regression suite and, if it is a new move, to the fuzz
 alphabet, in the same PR.
 
-## Deploying to srg-lab-server
-
-The hosted server (`deckwerk-collab.service`, `/srv/deckwerk/app`) runs the
-**committed HEAD of `~/Work/deckwerk`**, whatever branch is checked out — the
-same model as TeXWerk. To deploy, commit, then:
-
-```bash
-systemctl start deckwerk-update && journalctl -u deckwerk-update -n 30 --no-pager
-```
-
-No sudo needed (`deploy/deckwerk-update.service`; a polkit rule lets the
-checkout's owner start it). It restarts even with people connected; their tabs
-reconnect. The new server checks itself before it listens and refuses to start
-if the importers, ffmpeg or the headless browser do not work; the deploy then
-puts the previous version back and prints the server's log. After editing
-`deploy/update.sh`, re-install the root-owned copy with
-`sudo ./deploy/install-deploy-access.sh`.
-
 ## UI consistency
 
 Every new UI element must match the rest of the application. Reuse the shared
@@ -936,6 +918,11 @@ slide-agent inspect $DECK --slide results      # confirm the result
   through `theme create` and `theme apply`). Editing a default changes what new
   slides are born with; existing slides keep their size until the theme is
   applied to them. Layout masters never carry a size.
+- `line-height` is a unitless ratio of the font size wherever a deck stores
+  it (element `style`, `contentStyle`, inline styles in text `html`), so lines
+  follow every change of size, auto-fit's included. A px, em or % value is
+  converted on parse and on HTML import (`src/shared/lineHeight.ts`); write
+  `line-height: 1.3`, never `line-height: 42px`.
 - A deck may carry its own theme presets in `deck.json` (`customThemes`), which
   resolve everywhere a built-in preset id does. Write them with
   `slide-agent theme create`, never by hand.

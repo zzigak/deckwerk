@@ -47,8 +47,9 @@ ship it in `dist/collab`.
 
 The **Agent…** toolbar button is onboarding for an agent the user already runs.
 On desktop it shows the open deck folder and the `slide-agent` starting
-commands. In a browser collaboration session it shows a `slide-agent connect`
-command that creates a local mirror of the live deck. DeckWerk has no embedded
+commands. In a browser collaboration session it copies a prompt
+(`src/renderer/collab/agentPrompt.ts`) that tells the agent to fetch and
+start the bridge below itself, which creates a local mirror of the live deck. DeckWerk has no embedded
 chat, model picker, login, or server-owned agent account.
 
 After that small difference in setup, both surfaces use the same loop:
@@ -142,8 +143,8 @@ through its own upload code, and runs ffmpeg and ffprobe. The importers' Python
 packages live in the checkout's own `.venv-import`, which `npm ci` creates from
 `importers/requirements.txt` and `npm run collab` brings up to date before
 every start (`npm run setup:importers` does it by hand). A deploy that cannot
-import therefore fails its health check and rolls back (`deploy/update.sh`),
-instead of failing somebody's upload with "keynote-parser is not installed". `test/agentCollaborationSandbox.test.ts`
+import therefore fails its first health check, and a deploy script that waits
+for the server to answer can roll back, instead of failing somebody's upload with "keynote-parser is not installed". `test/agentCollaborationSandbox.test.ts`
 runs the agent workflow under this policy, and — on a machine where
 `deckwerk-collab.service` is installed — under the unit systemd actually
 resolved.
@@ -255,7 +256,7 @@ desktop app's Collaborate/Agent flows never pass it.
 ### Filesystem agents (`slide-agent connect`)
 
 The standalone server uses the same *bring your own filesystem agent* model as
-desktop. The toolbar's **Agent…** button shows a command that downloads the
+desktop. The toolbar's **Agent…** button copies a prompt that has the agent download the
 server's bridge (`/deckwerk-connect.mjs`, built by `vite.bridge.config.ts` into
 `dist/collab`, source `src/cli/agentConnect.ts` + `connectMain.ts`) and runs it
 with Node 22+ against `'<origin>/?deck=<id>&agent=<participant>'`. Nothing is
@@ -391,38 +392,6 @@ the participant id.
   surface ends the show on both. Speaker View needs pop-ups allowed for the
   site; if the second window is refused, Present falls back to presenting in
   this tab and says why.
-- **Present from a phone** — **Pair phone** in Speaker View's footer (or
-  `P` on either presentation surface, or **Present → Present with phone
-  remote**, which opens the presentation with the code already up) shows a
-  QR code. Scanning it opens `remote.html` on the phone: Next / Previous
-  buttons and left/right swipes, the current slide and whatever the next press
-  will show (the next build, then the next slide), slide and build position,
-  speaker notes with A− / A+, elapsed and per-slide timers, the wall clock and
-  Blank. It holds a screen wake lock where the browser allows one (HTTPS,
-  e.g. `tailscale serve`). The QR is built on the address the presenter's
-  browser reached the server on — the Tailscale name — or, when that is
-  loopback (the desktop app hosting a session), on the server's Tailscale or
-  LAN address.
-
-  The phone talks to the server, not to the presenter's browser: the
-  presenting page opens a relay socket (`/remote-ws`,
-  `src/server/phoneRemote.ts`), separate from the collaboration room so no
-  collaborator ever sees a press. The page stays the authority — it publishes
-  its state and runs the phone's commands exactly like its own buttons, so
-  after **Switch views** the same phone keeps working. A phone may send next,
-  previous, blank and go-to; never end the show or swap displays.
-
-  Pairing codes are 128 random bits in the URL fragment (never sent in a
-  request line, log or `Referer`). A code admits phones for ten minutes and is
-  replaced while the panel stays up; joining hands each phone its own device
-  key, which every command carries and which survives the phone's reconnects.
-  **Disconnect phones** revokes every key and the code on screen; ending the
-  presentation ends the session (a dropped presenter socket gets a minute's
-  grace to reconnect with its session key). On an `--access` server both the
-  presenter and the phone also need a tailnet login that can open the deck —
-  a code is the presenter's say-so, not access. The desktop app pairs phones
-  only while it hosts a collaboration session (presenting then runs through
-  this same page); its standalone presentation windows have no relay.
 - **Sidebar tabs** — Props, Theme (the full preset gallery + adoption
   controls, shared code with the desktop app), Build, History. Restoring a
   history snapshot broadcasts as an ordinary transaction.
@@ -532,3 +501,34 @@ would take, is in [Desktop → web feature parity](desktop-web-parity.md).
   keep every letter and every word whole, but whose space sits between the
   two runs is not decided. The presence badge shows who is editing what.
 - Presence and edits are unauthenticated by design — trusted networks only.
+
+## The phone client
+
+A phone that opens a hosted deck gets `mobile.html` (`src/renderer/collab/mobile.ts`)
+instead of the editor: `main.ts` redirects when `mobileShell.ts` decides it is
+a phone (a coarse pointer and a screen under 600 px on its short side), and
+`?desktop=1` / `?mobile=1` or the shells' own menu entries choose for good.
+It edits nothing on a slide. It reads the deck through the same store and
+bridge as the editor, so the only things it writes are speaker notes (the
+notes drawer, docked) and comments (the comment threads, docked, plus an
+overview of every thread in the deck). Its rail is the editor's `SlideRail`
+with `readOnly`. On its side the rail is down the left and the notes or
+comments sit beside the slide; held upright the rail is a strip under the
+slide. It presents through the same overlay as the editor, and its **Agent**
+button copies the same prompt. Its hello carries `device: 'phone'`.
+
+## The remote
+
+Whoever presents can hand a slide clicker to anybody else who has the deck
+open, usually their own phone (`src/renderer/collab/remoteControl.ts`).
+A presentation surface says `presenting: true` in its hello. **Remote…** in
+Speaker View, or the button that shows in the audience view while the mouse
+moves (also the R key), lists the people in the room. Choosing one sends
+`remote-offer`. Their page asks them, and a yes (`remote-answer`) turns it
+into the remote view: the shared Speaker View with thumb-sized buttons,
+swipes and the screen kept awake. Its clicks (`remote-command`: next, prev,
+blank, go to) go to the offering surface, which runs them as its own keys
+would. Every move goes back as `remote-state`. The server keeps the pairs
+(`Room.remotes`) and relays a command only along one the presenter offered
+and the remote accepted. `remote-end` from either side, or either socket
+closing, ends it. Nothing about it is persisted.

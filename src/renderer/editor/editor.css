@@ -315,6 +315,15 @@ body.panel-resizing iframe { pointer-events: none; }
 
 .canvas-host.drop-active { box-shadow: inset 0 0 0 3px var(--accent); }
 
+/* Hand-panning: an open hand while Space is held, a closed one while a
+   Space or middle-button drag moves the view. Over every handle and box, so
+   nothing suggests the press will select or resize; the zoom bar, which a
+   press does not pan from, keeps its own. */
+.canvas-host.space-pan,
+.canvas-host.space-pan .stage * { cursor: grab !important; }
+.canvas-host.is-panning,
+.canvas-host.is-panning * { cursor: grabbing !important; }
+
 .canvas-host .stage {
   position: absolute;
   box-shadow: 0 8px 40px rgb(0 0 0 / 50%);
@@ -2367,13 +2376,19 @@ input[type="range"] { accent-color: var(--accent); border: 0; background: transp
   padding: 0;
 }
 
-/* The desktop eyedropper: a still of the window, and a loupe of its pixels. */
+/* The captured eyedropper: a still of the window or shared screen, and a loupe of its pixels. */
 .eyedropper-overlay {
   position: fixed;
   inset: 0;
   z-index: 2147483647;
-  background-size: 100% 100%;
+  background: #000;
   cursor: crosshair;
+}
+.eyedropper-still {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .eyedropper-loupe {
   position: absolute;
@@ -3263,6 +3278,17 @@ button.morph-object-hit.selected-source:hover:not(:disabled) {
 }
 
 .agent-chat-connect-copy { flex: none; align-self: center; }
+
+/* A hosted deck hands over a prompt, not a one-line command: let it wrap. */
+.agent-chat-connect-prompt .agent-chat-connect-row { flex-direction: column; }
+.agent-chat-connect-prompt .agent-chat-connect-row code {
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.agent-chat-connect-prompt .agent-chat-connect-copy { align-self: flex-end; }
 
 .agent-chat-connect-alt {
   display: flex;
@@ -4708,6 +4734,14 @@ button.ghost:hover:not(:disabled) { color: var(--text); background: transparent;
   text-transform: uppercase;
   transform: translateX(-50%);
   pointer-events: none;
+}
+
+/* The characters selected in the box being edited, while focus is in the
+   sidebar (keptSelection.ts), drawn as an inactive selection: over white it
+   is Chromium's own inactive grey (#c8c8c8), and being translucent it keeps
+   light text on a dark slide readable where an opaque grey would not. */
+::highlight(deckwerk-kept-selection) {
+  background-color: rgb(140 140 140 / 0.45);
 }
 
 /* Harper spelling/grammar marks on the box being edited (spellcheck.ts). */

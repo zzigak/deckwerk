@@ -20,6 +20,8 @@ import { mediaVariantsSnapshot } from './mediaVariants.js';
 export interface PresentSeed {
   deck: Deck;
   themeCss: string;
+  /** The editor tab's own peer id: its person is presenting, so is never offered the remote. */
+  hostClientId?: string;
 }
 
 export interface PresentOptions {
@@ -29,8 +31,6 @@ export interface PresentOptions {
   speakerView?: boolean;
   /** Somewhere to report a blocked pop-up; presenting continues regardless. */
   onStatus?: (message: string) => void;
-  /** Open with the Pair phone code up, for presenting from a phone remote. */
-  pairPhone?: boolean;
 }
 
 let overlay: HTMLIFrameElement | null = null;
@@ -64,7 +64,13 @@ function onMessage(event: MessageEvent): void {
     const seed = seedProvider?.();
     if (seed && overlay?.contentWindow) {
       overlay.contentWindow.postMessage(
-        { type: 'present-seed', deck: seed.deck, themeCss: seed.themeCss, mediaVariants: mediaVariantsSnapshot() },
+        {
+          type: 'present-seed',
+          deck: seed.deck,
+          themeCss: seed.themeCss,
+          mediaVariants: mediaVariantsSnapshot(),
+          hostClientId: seed.hostClientId,
+        },
         location.origin,
       );
     }
@@ -85,7 +91,7 @@ function onFullscreenChange(): void {
 export function presentUrl(
   deckId: string,
   slideIndex: number,
-  extra: { endSlideIndex?: number; role?: 'speaker'; embed?: boolean; pair?: boolean } = {},
+  extra: { endSlideIndex?: number; role?: 'speaker'; embed?: boolean } = {},
 ): string {
   const params = new URLSearchParams({
     deck: deckId,
@@ -97,7 +103,6 @@ export function presentUrl(
   }
   if (extra.role) params.set('role', extra.role);
   if (extra.embed) params.set('embed', '1');
-  if (extra.pair) params.set('pair', '1');
   return `present.html?${params.toString()}`;
 }
 
@@ -137,7 +142,6 @@ export function startPresenting(
     endSlideIndex: options.endSlideIndex,
     role: speakerView ? 'speaker' : undefined,
     embed: true,
-    pair: options.pairPhone,
   });
   frame.allow = 'fullscreen';
   frame.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;border:0;'

@@ -34,14 +34,12 @@ export interface SpeakerViewOptions {
   /** Label for the swap control, which differs between window and tab shells. */
   swapLabel?: string;
   swapTitle?: string;
+  /** Label for the button that sends `exit`; a remote leaves rather than ending the show. */
+  endLabel?: string;
+  /** Further buttons for the footer, placed before End show (the browser's Remote…). */
+  extraActions?: HTMLElement[];
   /** Injectable clock, so timer formatting is testable without waiting. */
   now?: () => number;
-  /**
-   * Offer "Pair phone". Only the browser shell passes it: the phone relay
-   * lives on the collaboration server, which a desktop presentation does not
-   * run unless it is hosting one (and then it presents from the browser shell).
-   */
-  onPairPhone?: () => void;
 }
 
 export interface SpeakerView {
@@ -52,8 +50,6 @@ export interface SpeakerView {
   refresh(): void;
   /** Advance the clocks. Called on a timer internally; exposed for tests. */
   tick(): void;
-  /** How many phones are paired, shown on the Pair phone control. */
-  setPhones(count: number): void;
   destroy(): void;
 }
 
@@ -108,6 +104,9 @@ export function createSpeakerView(options: SpeakerViewOptions): SpeakerView {
   const wallClock = pick('.speaker-wall-clock');
   const notes = pick('.speaker-notes');
   const swap = pick<HTMLButtonElement>('.speaker-swap');
+  const end = pick<HTMLButtonElement>('.speaker-end');
+  if (options.endLabel) end.textContent = options.endLabel;
+  for (const action of options.extraActions ?? []) end.before(action);
 
   if (options.canSwapDisplays === false) {
     swap.remove();
@@ -175,21 +174,8 @@ export function createSpeakerView(options: SpeakerViewOptions): SpeakerView {
   pick('.speaker-prev').addEventListener('click', send({ type: 'prev' }));
   pick('.speaker-next-button').addEventListener('click', send({ type: 'next' }));
   pick('.speaker-blank').addEventListener('click', send({ type: 'toggleBlank' }));
-  pick('.speaker-end').addEventListener('click', send({ type: 'exit' }));
+  end.addEventListener('click', send({ type: 'exit' }));
   if (swap.isConnected) swap.addEventListener('click', send({ type: 'swapDisplays' }));
-
-  // Pair phone sits with the show controls rather than in a menu: whether the
-  // clicker in your hand is connected is something to see at a glance.
-  let phoneButton: HTMLButtonElement | null = null;
-  if (options.onPairPhone) {
-    const onPairPhone = options.onPairPhone;
-    phoneButton = document.createElement('button');
-    phoneButton.className = 'speaker-phone';
-    phoneButton.textContent = 'Pair phone';
-    phoneButton.title = 'Use your phone as a clicker with notes';
-    phoneButton.addEventListener('click', () => onPairPhone());
-    pick('.speaker-end').before(phoneButton);
-  }
 
   tick();
   const clock = setInterval(tick, 250);
@@ -214,13 +200,6 @@ export function createSpeakerView(options: SpeakerViewOptions): SpeakerView {
     },
     refresh: render,
     tick,
-    setPhones(count) {
-      if (!phoneButton) return;
-      phoneButton.classList.toggle('connected', count > 0);
-      phoneButton.textContent = count === 0 ? 'Pair phone'
-        : count === 1 ? 'Phone connected' : `${count} phones connected`;
-      phoneButton.title = count === 0 ? 'Use your phone as a clicker with notes' : 'Show the code again, or disconnect phones';
-    },
     destroy() {
       clearInterval(clock);
       theme?.remove();

@@ -83,10 +83,11 @@ Quarto-like: a CSV (or pasted table) plus a color scheme becomes a native chart.
 
 ## 7. Presenting from a phone
 
-- [x] Phone remote page served by the collab server: next/previous, current and
-      next slide thumbnails, speaker notes, timer.
-- [x] Pair by QR code shown in Speaker View.
-- [x] Reuse the existing presentation bus messages; works over Tailscale.
+- [x] Phone as the presenter's remote: upstream's Remote… (remoteControl.ts)
+      hands the clicker to a peer who has the deck open, with current/next
+      slides, notes, clocks, Blank and swipes.
+- [ ] Pair by QR code shown in Speaker View, for a phone that has not opened
+      the deck (the local implementation was dropped in favour of upstream's).
 - [ ] Pairing from the desktop app's own presentation windows (today: only
       while hosting a collaboration session).
 

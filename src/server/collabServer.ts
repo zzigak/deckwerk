@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
-  createDeck, importAsset, importWebPage, loadDeck, loadTheme, resolveAsset, saveDeck,
+  createDeck, importAsset, importWebPage, loadDeck, loadTheme, originalAssetPath, resolveAsset, saveDeck,
 } from '../main/deckStore.js';
 import { exportDeck, webExportUnavailableReason } from '../main/exportDeck.js';
 import { capabilities } from '../shared/capabilities.js';
@@ -72,21 +72,21 @@ import { applyAgentTransaction, validateDeckIntegrity, type AgentOperation } fro
 import { NativeEditRequestSchema, applyNativeEdits, nativeEditContract } from '../shared/nativeEdits.js';
 import { type Comment, type Deck, type Slide, type SlideElement } from '../shared/deck.js';
 import { commentsAt, commentsOperation, findComment, threadEdits, threadIdOf } from '../shared/comments.js';
-import { classifyMediaName } from '../shared/media.js';
+import { classifyMediaName, originalDownloadName } from '../shared/media.js';
 import { deckOutline } from '../shared/deckDigest.js';
 import type { AgentPanelState } from '../shared/ipc.js';
 import type { LocalAgentLink, LocalAgentRegistry } from './localAgents.js';
 import { planHtmlReplacement } from './htmlReplacement.js';
+import { trackAssetResponse } from './assetRequestLog.js';
 import { MirrorThemeRequestSchema, mirrorThemeAction, type MirrorThemeRequest } from './mirrorTheme.js';
 import { htmlDraftWorkflow, type HtmlDraftWorkflow } from './htmlDraftWorkflow.js';
-import { PhoneRemoteRelay } from './phoneRemote.js';
-import { REMOTE_SOCKET_PATH } from '../shared/phoneRemote.js';
 import { injectWebBridgeRuntime } from '../shared/webBridge.js';
 import { importMeshPage } from '../main/meshPage.js';
 import { fetchPaperCard } from '../main/paperCard.js';
 import type { PaperCardJob } from '@shared/paperCard.js';
 import { deckAssetListing, restoreTrashedAssets, trashDeckAssets } from './assetTrash.js';
 import { isMeshName } from '@shared/meshFiles.js';
+import { CLIPBOARD_ID, ClipboardStash } from './clipboardStash.js';
 import { checkWebPage } from '../cli/renderSlides.js';
 import {
   canAccessDeck,
@@ -218,6 +218,13 @@ interface Room {
    * to stop existing under this id.
    */
   relocating: boolean;
+  /**
+   * Remotes, by the presentation surface that offered them: for each
+   * presenter, the peers it offered its remote to and whether they took it.
+   * The server relays a click only along a granted pair, so nobody can drive
+   * a presentation its presenter did not hand them.
+   */
+  remotes: Map<string, Map<string, 'offered' | 'granted'>>;
 }
 
 interface HttpHtmlDraft {
@@ -430,6 +437,8 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
    * exists at the old id, and forgotten with the process.
    */
   const movedDecks = new Map<string, { id: string; title: string }>();
+  /** Browser copies, so another tab or deck on this server can paste them. */
+  const clipboardStash = new ClipboardStash();
   const htmlDrafts = new Map<string, HttpHtmlDraft>();
   const latestHtmlDrafts = new Map<string, string>();
   const htmlIdempotency = new Map<string, { revision: string; slideIds: string[]; label: string }>();
@@ -998,6 +1007,7 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
       agentPresence: null,
       participantLogins: new Map(),
       relocating: false,
+      remotes: new Map(),
     };
     session.watch({
       onExternalDeck: (deck, seq) => broadcast(room, {
@@ -1024,6 +1034,15 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
 
   /** Messages carrying a whole deck are spliced from a cache (deckWire.ts). */
   const wire = new DeckWire();
+
+  /** Dissolve the remote between two peers, whichever side holds it, and tell the one still here. */
+  function endRemote(room: Room, from: string, to: string): void {
+    const ended = room.remotes.get(from)?.delete(to) || room.remotes.get(to)?.delete(from);
+    for (const id of [from, to]) if (room.remotes.get(id)?.size === 0) room.remotes.delete(id);
+    const other = room.peers.get(to);
+    if (ended && other) send(other, { kind: 'remote-end', from });
+  }
+
   const send = (peer: Peer, message: ServerMessage) => {
     if (peer.socket.readyState === peer.socket.OPEN) peer.socket.send(wire.encode(message), { binary: false });
   };
@@ -1432,7 +1451,7 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
     // A view-only participant never gets the editor shell. It would let them
     // move things on screen that the server then refuses, so they get the
     // presentation page instead — read-only by construction, and live.
-    if ((path === '/' || path === '/index.html') && deckParam
+    if ((path === '/' || path === '/index.html' || path === '/mobile.html') && deckParam
       && (await deckRoleOf(identity, deckParam)) === 'view') {
       return redirectToViewer(response, url);
     }
@@ -1469,6 +1488,25 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
         response.end('forbidden');
         return;
       }
+      trackAssetResponse(request, response, identity?.login ?? null, `${assetMatch[1]}/${assetMatch[2]}`);
+      // "Download original": the file the author dropped, found beside the
+      // PNG or H.264 copy the slide shows, never a streaming rendition, and
+      // saved under the name it was dropped with.
+      if (url.searchParams.get('download') === 'original') {
+        let original: string;
+        try {
+          original = originalAssetPath(deckDirOf(assetMatch[1]), assetMatch[2]);
+        } catch {
+          response.writeHead(403, { 'content-type': 'text/plain' });
+          response.end('forbidden');
+          return;
+        }
+        await serveFileWithRanges(request, response, original, undefined, {
+          revalidate: true,
+          disposition: `attachment; filename="${sanitizeFilename(originalDownloadName(original))}"`,
+        });
+        return;
+      }
       // An oversized clip is served as its rendition once one exists, and as
       // itself until then — a slide that waits for a transcode is worse than
       // one that streams the original. The request is also what triggers the
@@ -1487,10 +1525,12 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
           const pinnedFile = pin ? renditions.pinned(absolute, info.size, info.mtimeMs, pin) : null;
           if (pinnedFile) {
             served = pinnedFile;
-            // A bare `o` names no particular revision of the file, so it stays
-            // revalidated; a keyed pin names exact bytes.
-            pinned = pin !== 'o';
-            revalidate = pin === 'o';
+            // A keyed pin names exact bytes. A bare `o` names none, so it stays
+            // revalidated, unless the filename's content hash already does:
+            // Safari refetches a `no-cache` video on every load, and tabs opened
+            // before small clips got keys still ask for a bare `o`.
+            pinned = pin !== 'o' || CONTENT_HASHED_NAME.test(basename(absolute));
+            revalidate = !pinned;
             if (pinnedFile === absolute && !ready) void renditions.ensure(absolute).catch(() => null);
           } else if (ready) {
             served = ready;
@@ -2273,6 +2313,41 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
       return;
     }
 
+    // A copy made in a browser tab, parked for a paste in another tab or deck
+    // (see clipboardStash.ts). PUT carries ?deck=, so the gate above already
+    // checked that this person may edit the deck the copy came from.
+    const clipboardMatch = /^\/api\/clipboard\/([^/]+)$/.exec(path);
+    if (clipboardMatch) {
+      const id = clipboardMatch[1];
+      if (!CLIPBOARD_ID.test(id)) return respondJson(response, 400, { error: 'invalid clipboard id' });
+      const owner = identity?.login ?? null;
+      if (request.method === 'PUT') {
+        if (!deckParam) return respondJson(response, 400, { error: 'missing deck' });
+        const body = await readBody(request, clipboardStash.maxEntryBytes).catch(() => null);
+        if (!body) return respondJson(response, 413, { error: 'the copy is too large to share between tabs' });
+        if (!clipboardStash.put(id, owner, deckParam, body)) {
+          return respondJson(response, 409, { error: 'clipboard id in use' });
+        }
+        return respondJson(response, 200, { ok: true });
+      }
+      if (request.method === 'GET') {
+        const stashed = clipboardStash.get(id, owner);
+        // Access may have been withdrawn since the copy: then the copy is
+        // gone too, rather than a way to keep reading a deck.
+        if (!stashed || !(await deckAllowed(identity, stashed.deck))) {
+          return respondJson(response, 404, { error: 'no such copy' });
+        }
+        response.writeHead(200, {
+          'content-type': 'application/json',
+          'cache-control': 'no-store',
+          'x-deckwerk-source-deck': encodeURIComponent(stashed.deck),
+        });
+        response.end(stashed.body);
+        return;
+      }
+      return respondJson(response, 405, { error: 'method not allowed' });
+    }
+
     if (path === '/api/import-url' && request.method === 'POST') {
       if (!deckParam) return respondJson(response, 400, { error: 'missing deck' });
       const payload = JSON.parse((await readBody(request)).toString('utf8')) as {
@@ -2292,6 +2367,13 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
           const sourceDir = deckDirOf(local[1]);
           const absolute = resolveAsset(sourceDir, local[2]);
           if (!absolute.startsWith(join(sourceDir, 'assets') + '/')) throw new Error('outside assets');
+          // A `web` element pasted from another deck brings its page along.
+          // It is a document, not media: importAsset refuses it, and it
+          // belongs under assets/web/ with the bridge runtime it already has.
+          if (/^assets\/web\/[^/]+\.x?html?$/i.test(local[2])) {
+            const page = await importWebPage(deckDirOf(deckParam), absolute, injectWebBridgeRuntime);
+            return respondJson(response, 200, { src: page.src });
+          }
           respondJson(response, 200, await importAsset(deckDirOf(deckParam), absolute));
         } catch (error) {
           respondJson(response, 400, { error: String(error instanceof Error ? error.message : error) });
@@ -3604,33 +3686,8 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
   // is a megabyte or more of JSON. Uncompressed, that one frame was most of
   // the wait before a presentation could paint its first slide.
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: { threshold: 1024 } });
-  // Presenting from a phone (phoneRemote.ts): its own socket, never a room,
-  // so a phone's Next press is not something any collaborator can see. The
-  // relay asks the same access question every deck route asks.
-  const phoneRemote = new PhoneRemoteRelay({
-    authorize: async (request, deckId) => {
-      if (!splitDeckPath(deckId) || (hostedDeckId && deckId !== hostedDeckId)) return false;
-      if (!accessControl) return true;
-      const identity = resolveIdentity(request, accessControl);
-      return Boolean(identity) && deckAllowed(identity, deckId);
-    },
-    snapshot: async (deckId) => {
-      const room = await getRoom(deckId);
-      return {
-        deckId,
-        deck: room.session.deck,
-        themeCss: room.session.themeCss,
-        mediaVariants: deckMediaVariants(room.session.dir, room.session.deck),
-      };
-    },
-    origins: () => (boundPort === null ? [] : reachableUrls(host, boundPort)),
-  });
   httpServer.on('upgrade', (request, socket, head) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
-    if (url.pathname === REMOTE_SOCKET_PATH) {
-      phoneRemote.handleUpgrade(request, socket, head);
-      return;
-    }
     if (url.pathname !== '/ws') {
       socket.destroy();
       return;
@@ -3770,6 +3827,8 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
             room.participantLogins.set(message.participant, identity.login);
           }
         }
+        if (message.presenting) peer.state.presenting = true;
+        if (message.device) peer.state.device = message.device;
         room.guestCounter += 1;
         // With access control on, presence carries the authenticated identity —
         // a client-supplied name is only trusted on the flagless server.
@@ -3871,11 +3930,54 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
             });
           }
           return;
+        case 'remote-offer': {
+          // Only a presentation offers its remote, and only to a person.
+          const target = room.peers.get(message.to);
+          if (!peer.state.presenting || !target?.greeted || target === peer
+            || target.agentFor || target.state.agent || target.state.presenting) return;
+          let offered = room.remotes.get(clientId);
+          if (!offered) room.remotes.set(clientId, offered = new Map());
+          if (offered.get(message.to) === 'granted') return;
+          offered.set(message.to, 'offered');
+          send(target, { kind: 'remote-offer', from: clientId, name: peer.state.name.replace(/ \(presenting\)$/, '') });
+          return;
+        }
+        case 'remote-answer': {
+          const offered = room.remotes.get(message.to);
+          const presenter = room.peers.get(message.to);
+          if (offered?.get(clientId) !== 'offered' || !presenter) return;
+          if (message.accept) offered.set(clientId, 'granted');
+          else offered.delete(clientId);
+          send(presenter, { kind: 'remote-answer', from: clientId, accept: message.accept });
+          return;
+        }
+        case 'remote-command': {
+          const presenter = room.peers.get(message.to);
+          if (room.remotes.get(message.to)?.get(clientId) !== 'granted' || !presenter) return;
+          send(presenter, { kind: 'remote-command', from: clientId, command: message.command });
+          return;
+        }
+        case 'remote-state': {
+          for (const [remoteId, status] of room.remotes.get(clientId) ?? []) {
+            const remote = room.peers.get(remoteId);
+            if (status === 'granted' && remote) send(remote, { kind: 'remote-state', from: clientId, state: message.state });
+          }
+          return;
+        }
+        case 'remote-end':
+          endRemote(room, clientId, message.to);
+          return;
       }
     });
 
     socket.on('close', () => {
       room.peers.delete(clientId);
+      // A presentation that ends takes its remotes with it; a remote that
+      // closes its page hands the remote back.
+      for (const remoteId of [...room.remotes.get(clientId)?.keys() ?? []]) endRemote(room, clientId, remoteId);
+      for (const [presenterId, offered] of room.remotes) {
+        if (offered.has(clientId)) endRemote(room, clientId, presenterId);
+      }
       if (peer.greeted) broadcast(room, { kind: 'peerLeft', clientId });
       if (peer.agentFor && localAgents) localAgents.detach(room.session.dir, peer.agentFor, clientId);
     });
@@ -3902,7 +4004,6 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
     },
     close: async () => {
       wss.close();
-      phoneRemote.close();
       unsubscribeSharedAgent?.();
       for (const stream of sharedAgentStreams) stream.response.end();
       sharedAgentStreams.clear();
@@ -3985,10 +4086,21 @@ function respondJson(response: ServerResponse, status: number, payload: unknown)
   response.end(JSON.stringify(payload));
 }
 
-function readBody(request: IncomingMessage): Promise<Buffer> {
+/** The request body; rejects once it passes `limit` bytes, when given. */
+function readBody(request: IncomingMessage, limit = Infinity): Promise<Buffer> {
   return new Promise((resolvePromise, reject) => {
     const chunks: Buffer[] = [];
-    request.on('data', (chunk) => chunks.push(chunk));
+    let length = 0;
+    request.on('data', (chunk: Buffer) => {
+      length += chunk.length;
+      if (length > limit) {
+        request.removeAllListeners('data');
+        request.resume();
+        reject(new Error('request body too large'));
+        return;
+      }
+      chunks.push(chunk);
+    });
     request.on('end', () => resolvePromise(Buffer.concat(chunks)));
     request.on('error', reject);
   });
@@ -4856,6 +4968,8 @@ interface ServeVariant {
   etagSalt?: string;
   /** The URL names these exact bytes (a pinned variant), so cache them for good. */
   immutable?: boolean;
+  /** A `Content-Disposition`, for a URL that is a download rather than media. */
+  disposition?: string;
 }
 
 /** Text the client bundle and decks are made of; media is already compressed. */
@@ -4931,6 +5045,7 @@ async function serveFileWithRanges(
     'accept-ranges': 'bytes',
     'cache-control': cacheControl,
     etag,
+    ...(variant.disposition ? { 'content-disposition': variant.disposition } : {}),
   };
 
   if (!range) {

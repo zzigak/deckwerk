@@ -1304,7 +1304,7 @@ export class Player {
         // keep cumulativeDelay as-is: fire together with the previous action
       } else cumulativeDelay = entry.trigger.delay;
       const effect = buildEffect(entry, slide);
-      latestEnd = Math.max(latestEnd, cumulativeDelay + (effect ? effectDuration(entry, effect, slide) : 0));
+      latestEnd = Math.max(latestEnd, cumulativeDelay + (effect ? effectDuration(entry, effect) : 0));
 
       if (cumulativeDelay > 0) this.later(run, cumulativeDelay);
       else run();
@@ -1314,7 +1314,7 @@ export class Player {
   /** One entry, live: its action, and the animation it is authored with. Returns how long that animation takes. */
   private runEntry(slide: Slide, entry: ExpandedEntry, state: SlideState): number {
     const effect = buildEffect(entry, slide);
-    const duration = effect ? effectDuration(entry, effect, slide) : 0;
+    const duration = effect ? effectDuration(entry, effect) : 0;
     const target = entry.action.target;
     // A dissolve out is a copy fading over the spot the element is leaving,
     // so the element itself is hidden at once and the state stays exact.
@@ -1329,7 +1329,7 @@ export class Player {
     else if (fade && entry.action.type === 'appear') this.dissolveIn(target, duration, fade === 'blur');
     else if (effect === 'pop') this.popIn(target, duration, popScales(entry));
     else if (effect === 'anvil') this.anvilIn(slide, target, duration);
-    else if (effect === 'keyboard') this.keyboardIn(slide, target, duration);
+    else if (effect === 'keyboard') this.keyboardIn(target, duration);
     else if (effect === 'outline') this.outlineIn(slide, entry, duration);
     if (equation) this.effects.push(equation());
     return duration;
@@ -1431,67 +1431,82 @@ export class Player {
   }
 
   /**
-   * Type text in as Keynote's Keyboard does: a character at a time, in
-   * reading order, each popping up a little as it lands. A list item's
-   * marker comes with its first character. Anything that is not text has no
-   * characters, so it presses in whole, like a key.
+   * Type text in as Keynote's Keyboard does: a caret, a thin bar in the
+   * text's colour and at its size, steps along the text in reading order and
+   * each character appears where it stood, the caret wrapping to the next
+   * line with the words. Once the last character is in, the caret goes.
    *
-   * The characters are put in spans of their own for as long as the typing
-   * lasts, then the original text goes back, so the resting slide is the
-   * markup the renderer made. A span lifts with `top` rather than a transform
-   * because a transform does nothing to an inline box, and an inline box
-   * leaves line breaking, kerning and wrapping exactly as they were.
+   * While it types, every character sits in a span of its own and the caret
+   * is an empty inline between two of them: a hidden character keeps its
+   * room and the caret takes none, so no line breaks or moves while the
+   * text comes in. Afterwards the original text goes back, so the resting
+   * slide is the markup the renderer made. A list item's marker comes with
+   * its first character.
    */
-  private keyboardIn(slide: Slide, id: string, duration: number): void {
-    const el = slide.elements.find((candidate) => candidate.id === id);
+  private keyboardIn(id: string, duration: number): void {
     const node = this.nodeFor(id);
-    if (!el || !node?.animate || duration <= 0 || node.style.visibility === 'hidden') return;
-    if (el.type !== 'text') {
-      this.keyPressIn(node, el.h, duration);
-      return;
-    }
+    if (!node || duration <= 0 || node.style.visibility === 'hidden') return;
     const content = node.querySelector<HTMLElement>('.text-content') ?? node;
     const { units, restore } = splitCharacters(content);
     if (units.length === 0) {
       restore();
       return;
     }
-    // Each character takes a short moment to land; the landings are spread so
-    // the last one is down when the time is up.
-    const land = Math.min(KEY_LAND_MS, duration / 2);
-    const stagger = units.length > 1 ? (duration - land) / (units.length - 1) : 0;
-    const animations: Animation[] = [];
-    units.forEach((unit, index) => {
-      const keyframes: Keyframe[] = unit.dataset.typed === 'character'
-        ? [
-          { opacity: '0', top: '0', easing: 'cubic-bezier(.2,.8,.4,1)' },
-          { opacity: '1', top: '-0.22em', offset: 0.35, easing: 'cubic-bezier(.5,0,.6,1)' },
-          { opacity: '1', top: '0' },
-        ]
-        // A formula or a picture in the line comes in whole, without the lift.
-        : [{ opacity: '0' }, { opacity: '1', offset: 0.35 }, { opacity: '1' }];
-      const animation = unit.animate?.(keyframes, { duration: land, delay: index * stagger, fill: 'backwards' });
-      if (animation) animations.push(animation);
-    });
-    // A list marker is drawn by its item's ::before, which no span can hold.
-    for (const item of content.querySelectorAll('li')) {
-      const first = units.findIndex((unit) => item.contains(unit));
-      if (first < 0) continue;
-      const animation = item.animate?.(
-        [{ opacity: '0' }, { opacity: '1' }],
-        { duration: 1, delay: first * stagger, fill: 'backwards', pseudoElement: '::before' },
-      );
-      if (animation) animations.push(animation);
-    }
+    const visibility = units.map((unit) => unit.style.visibility);
+    for (const unit of units) unit.style.visibility = 'hidden';
+    // A marker is drawn by its item's ::before, which no span can hold.
+    const markers = [...content.querySelectorAll('li')]
+      .map((item) => ({ item, first: units.findIndex((unit) => item.contains(unit)), classed: item.hasAttribute('class') }))
+      .filter((marker) => marker.first >= 0);
+    for (const { item } of markers) item.classList.add('build-unmarked');
+    const caret = document.createElement('span');
+    caret.className = 'build-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    // A word joiner: no width and no place to break a line, but a line box
+    // for the bar to stand in.
+    caret.textContent = '\u2060';
+    units[0].before(caret);
+
+    // One keystroke per character, and one more for the caret to stand after
+    // the last before it goes, all within the build's time.
+    const step = duration / (units.length + 1);
+    const started = performance.now();
+    let shown = 0;
     let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (): void => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      for (const animation of animations) animation.cancel();
+      caret.remove();
+      units.forEach((unit, index) => { unit.style.visibility = visibility[index]; });
+      for (const { item, classed } of markers) {
+        item.classList.remove('build-unmarked');
+        if (!classed && item.classList.length === 0) item.removeAttribute('class');
+      }
       restore();
     };
-    const timer = setTimeout(finish, duration);
+    const tick = (): void => {
+      if (done) return;
+      const elapsed = performance.now() - started;
+      // A re-render replaced the text, or the time is up.
+      if (!caret.isConnected || elapsed >= duration) {
+        finish();
+        return;
+      }
+      const due = Math.min(units.length, Math.floor(elapsed / step));
+      if (due > shown) {
+        for (; shown < due; shown++) {
+          units[shown].style.visibility = visibility[shown];
+          for (const marker of markers) {
+            if (marker.first === shown) marker.item.classList.remove('build-unmarked');
+          }
+        }
+        units[shown - 1].after(caret);
+      }
+      timer = setTimeout(tick, Math.max(0, started + (shown + 1) * step - performance.now()));
+    };
+    timer = setTimeout(tick, step);
     this.effects.push(finish);
   }
 
@@ -1574,21 +1589,6 @@ export class Player {
       + ` pathLength="1" stroke-dasharray="1 1" stroke-width="${OUTLINE_STROKE}"/></svg>`;
     node.after(frame);
     return frame;
-  }
-
-  /** Press an object in like a key: it springs up from a little below and settles. */
-  private keyPressIn(node: HTMLElement, height: number, duration: number): void {
-    const opacity = getComputedStyle(node).opacity || '1';
-    const lift = Math.min(16, height * 0.06);
-    const animation = node.animate(
-      [
-        { opacity: '0', scale: '0.9', translate: `0 ${lift}px`, easing: 'cubic-bezier(.2,.8,.4,1)' },
-        { opacity, scale: '1.03', translate: `0 ${-lift}px`, offset: 0.45, easing: 'cubic-bezier(.5,0,.6,1)' },
-        { opacity, scale: '1', translate: '0 0' },
-      ],
-      { duration, fill: 'none' },
-    );
-    this.effects.push(() => animation.finish());
   }
 
   /**
@@ -2406,15 +2406,13 @@ const DUST_PUFFS = 14;
 const OUTLINE_TRACE = 0.55;
 /** How thick an outline build draws a line the object has none of, in canvas px. */
 const OUTLINE_STROKE = 3;
-/** How long one typed character takes to land, at most, in ms. */
-const KEY_LAND_MS = 180;
 
 /**
  * Lay every character of some rendered text in a span of its own, in reading
- * order, for a build that brings text in a character at a time. A formula
- * or a picture in the text is one unit, left as it is. Spaces stay plain
- * text: nothing is seen of them. `restore` puts the original text nodes back
- * (and does nothing to text a re-render has already replaced).
+ * order, spaces included, for a build that brings text in a character at a
+ * time. A formula or a picture in the text is one unit, left as it is.
+ * `restore` puts the original text nodes back (and does nothing to text a
+ * re-render has already replaced).
  *
  * Characters are graphemes, so an accented letter or an emoji is one key.
  */
@@ -2429,24 +2427,14 @@ function splitCharacters(root: HTMLElement): { units: HTMLElement[]; restore: ()
     for (const child of [...parent.childNodes]) {
       if (child.nodeType === Node.TEXT_NODE) {
         const text = child as Text;
-        if (!/\S/.test(text.data)) continue;
-        const parts: Node[] = [];
-        let space = '';
-        for (const grapheme of graphemes(text.data)) {
-          if (/^\s+$/.test(grapheme)) {
-            space += grapheme;
-            continue;
-          }
-          if (space) parts.push(document.createTextNode(space));
-          space = '';
+        if (!text.data) continue;
+        const parts = graphemes(text.data).map((grapheme) => {
           const span = document.createElement('span');
           span.dataset.typed = 'character';
-          span.style.position = 'relative';
           span.textContent = grapheme;
-          parts.push(span);
           units.push(span);
-        }
-        if (space) parts.push(document.createTextNode(space));
+          return span;
+        });
         text.replaceWith(...parts);
         swaps.push({ text, parts });
       } else if (child instanceof HTMLElement) {

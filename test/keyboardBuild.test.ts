@@ -5,16 +5,16 @@ import { Player } from '../src/renderer/player/player.js';
 import { EditorStore } from '../src/renderer/editor/store.js';
 import { TimelinePanel } from '../src/renderer/editor/timelinePanel.js';
 import { buildFromNode, slideToHtml } from '../src/shared/htmlSlides.js';
-import {
-  DEFAULT_KEYBOARD_DURATION, DEFAULT_KEY_PRESS_DURATION, buildEffect, effectDuration,
-} from '../src/shared/timeline.js';
+import { DEFAULT_KEYBOARD_DURATION, buildEffect, effectDuration } from '../src/shared/timeline.js';
 import { installCanvasDomShims } from './support/canvasHarness.js';
 
 /**
- * Keyboard: text types in a character at a time, each popping up a little as
- * it lands, as Keynote's Keyboard does. Anything that is not text presses in
- * whole, like a key. The characters are split into spans only while the
- * typing lasts; the resting slide is the markup the renderer made.
+ * Keyboard: text types in a character at a time behind a caret, a thin bar
+ * that steps along the text and wraps with it, as Keynote's Keyboard does.
+ * Each character simply appears where the caret stood; once the last one is
+ * in, the caret goes. The characters are split into spans only while the
+ * typing lasts: the resting slide is the markup the renderer made. On
+ * anything that is not text, keyboard is an ordinary appear.
  */
 
 function text(id: string, html = id): SlideElement {
@@ -48,43 +48,31 @@ function deckWith(element: SlideElement, action: Partial<TimelineEntry['action']
   return deck;
 }
 
-const keys = (target: string): TimelineEntry => ({
+const keys = (target: string, type: 'appear' | 'disappear' = 'appear'): TimelineEntry => ({
   id: 'b', trigger: { on: 'click', ref: null, delay: 0 },
-  action: { type: 'appear', target, value: 'keyboard' },
+  action: { type, target, value: 'keyboard' },
 }) as TimelineEntry;
 
 describe('keyboard builds', () => {
-  it('is an animated appear, timed for typing on text and for a key press otherwise', () => {
-    const slide = { id: 's', elements: [text('t'), box('b')], timeline: [] } as unknown as Slide;
+  const slide = { id: 's', elements: [text('t'), box('b')], timeline: [] } as unknown as Slide;
+
+  it('is an animated appear on text, with its own default time', () => {
     expect(buildEffect(keys('t'), slide)).toBe('keyboard');
-    expect(effectDuration(keys('t'), 'keyboard', slide)).toBe(DEFAULT_KEYBOARD_DURATION);
-    expect(effectDuration(keys('b'), 'keyboard', slide)).toBe(DEFAULT_KEY_PRESS_DURATION);
-    expect(effectDuration({ ...keys('b'), action: { ...keys('b').action, duration: 900 } }, 'keyboard', slide)).toBe(900);
+    expect(effectDuration(keys('t'), 'keyboard')).toBe(DEFAULT_KEYBOARD_DURATION);
+    expect(effectDuration({ ...keys('t'), action: { ...keys('t').action, duration: 900 } }, 'keyboard')).toBe(900);
   });
 
-  it('has no disappear form', () => {
-    const slide = { id: 's', elements: [text('t')], timeline: [] } as unknown as Slide;
-    expect(buildEffect({ ...keys('t'), action: { ...keys('t').action, type: 'disappear' } }, slide)).toBeNull();
+  it('is an ordinary appear on anything else, and has no disappear form', () => {
+    expect(buildEffect(keys('b'), slide)).toBeNull();
+    expect(buildEffect(keys('t', 'disappear'), slide)).toBeNull();
   });
 });
 
 describe('typing in while presenting', () => {
-  let animations: Array<{ target: Element; keyframes: Keyframe[]; options: KeyframeAnimationOptions }> = [];
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    animations = [];
-    // jsdom has no Web Animations; record what the player asks for instead.
-    (Element.prototype as unknown as { animate: unknown }).animate = function animate(
-      this: Element, keyframes: Keyframe[], options: KeyframeAnimationOptions,
-    ) {
-      animations.push({ target: this, keyframes, options });
-      return { finish() {}, cancel() {}, finished: new Promise(() => {}) };
-    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   });
-  afterEach(() => {
-    vi.useRealTimers();
-    delete (Element.prototype as unknown as { animate?: unknown }).animate;
-  });
+  afterEach(() => vi.useRealTimers());
 
   function present(deck: Deck): { player: Player; host: HTMLElement } {
     installCanvasDomShims();
@@ -92,68 +80,95 @@ describe('typing in while presenting', () => {
     document.body.replaceChildren(host);
     return { player: new Player({ deck, container: host, resolveSrc: (src) => src }), host };
   }
-  const content = (host: HTMLElement, id: string) =>
+  const content = (host: HTMLElement, id = 'title') =>
     host.querySelector<HTMLElement>(`[data-element-id="${id}"] .text-content`)!;
+  /** The characters showing so far, and the text the caret stands after. */
+  const typed = (host: HTMLElement, id = 'title') => {
+    const spans = [...content(host, id).querySelectorAll<HTMLElement>('span[data-typed]')];
+    const caret = content(host, id).querySelector('.build-caret');
+    return {
+      shown: spans.filter((span) => span.style.visibility !== 'hidden').map((span) => span.textContent).join(''),
+      caretAfter: caret ? spans.filter((span) => span.compareDocumentPosition(caret) & Node.DOCUMENT_POSITION_FOLLOWING)
+        .map((span) => span.textContent).join('') : null,
+    };
+  };
 
-  it('lands one character after another, in reading order, over the build time', () => {
-    const { player, host } = present(deckWith(text('title', '<p>Hi <b>yo</b></p>'), { duration: 1000 }));
-    const before = content(host, 'title').innerHTML;
+  it('types one character after another, each appearing where the caret stood', () => {
+    // "Hi yo": five keys, and a sixth step for the caret after the last.
+    const { player, host } = present(deckWith(text('title', '<p>Hi <b>yo</b></p>'), { duration: 600 }));
+    const before = content(host).innerHTML;
     player.next();
-    const typed = [...content(host, 'title').querySelectorAll<HTMLElement>('span[data-typed="character"]')];
-    expect(typed.map((span) => span.textContent)).toEqual(['H', 'i', 'y', 'o']);
-    // The words read as they did: spaces stay, formatting stays around its letters.
-    expect(content(host, 'title').textContent).toBe('Hi yo');
-    expect(typed[2].parentElement!.tagName).toBe('B');
+    // Nothing yet but the caret, at the start of the text.
+    expect(typed(host)).toEqual({ shown: '', caretAfter: '' });
+    // Everything keeps its room: the words read as they will, hidden or not.
+    expect(content(host).textContent).toBe('⁠Hi yo');
 
-    const landings = animations.filter((animation) => typed.includes(animation.target as HTMLElement));
-    expect(landings).toHaveLength(4);
-    const delays = landings.map((animation) => Number(animation.options.delay));
-    expect(delays[0]).toBe(0);
-    expect(delays).toEqual([...delays].sort((a, b) => a - b));
-    const last = landings[3];
-    expect(Number(last.options.delay) + Number(last.options.duration)).toBeCloseTo(1000);
-    // Hidden until it lands, then up a little and back down.
-    expect(last.options.fill).toBe('backwards');
-    expect(last.keyframes[0].opacity).toBe('0');
-    expect(last.keyframes.map((frame) => frame.top)).toEqual(['0', '-0.22em', '0']);
+    vi.advanceTimersByTime(100);
+    expect(typed(host)).toEqual({ shown: 'H', caretAfter: 'H' });
+    vi.advanceTimersByTime(200);
+    expect(typed(host)).toEqual({ shown: 'Hi ', caretAfter: 'Hi ' });
+    // The caret goes into the bold run with the letters it follows.
+    vi.advanceTimersByTime(100);
+    expect(typed(host)).toEqual({ shown: 'Hi y', caretAfter: 'Hi y' });
+    expect(content(host).querySelector('.build-caret')!.parentElement!.tagName).toBe('B');
+    vi.advanceTimersByTime(100);
+    expect(typed(host)).toEqual({ shown: 'Hi yo', caretAfter: 'Hi yo' });
 
-    // When the time is up the text is the renderer's own markup again.
-    vi.advanceTimersByTime(1000);
-    expect(content(host, 'title').innerHTML).toBe(before);
+    // When the time is up the caret is gone and the text is the renderer's own markup again.
+    vi.advanceTimersByTime(100);
+    expect(content(host).querySelector('.build-caret')).toBeNull();
+    expect(content(host).innerHTML).toBe(before);
+  });
+
+  it('never moves a character: no bounce, lift or scale', () => {
+    const { player, host } = present(deckWith(text('title', 'Typing'), { duration: 700 }));
+    player.next();
+    vi.advanceTimersByTime(350);
+    for (const span of content(host).querySelectorAll<HTMLElement>('span[data-typed]')) {
+      expect([span.style.top, span.style.transform, span.style.scale, span.style.translate]).toEqual(['', '', '', '']);
+    }
   });
 
   it('brings a list marker in with its item', () => {
-    const { player } = present(deckWith(text('list', '<ul><li>ab</li><li>cd</li></ul>')));
+    const { player, host } = present(deckWith(text('title', '<ul><li>ab</li><li>cd</li></ul>'), { duration: 500 }));
+    const before = content(host).innerHTML;
     player.next();
-    const markers = animations.filter((animation) => animation.options.pseudoElement === '::before');
-    expect(markers).toHaveLength(2);
-    const typed = animations.filter((animation) => (animation.target as HTMLElement).dataset?.typed);
-    expect(markers[1].options.delay).toBe(typed[2].options.delay);
+    const items = [...content(host).querySelectorAll('li')];
+    expect(items.map((item) => item.classList.contains('build-unmarked'))).toEqual([true, true]);
+    vi.advanceTimersByTime(100);
+    expect(items.map((item) => item.classList.contains('build-unmarked'))).toEqual([false, true]);
+    vi.advanceTimersByTime(200);
+    expect(items.map((item) => item.classList.contains('build-unmarked'))).toEqual([false, false]);
+    vi.advanceTimersByTime(200);
+    expect(content(host).innerHTML).toBe(before);
   });
 
   it('puts the text back at once when the talk moves on mid-typing', () => {
     const { player, host } = present(deckWith(text('title', 'Typing'), { duration: 3000 }));
-    const before = content(host, 'title').innerHTML;
+    const before = content(host).innerHTML;
     player.next();
-    expect(content(host, 'title').innerHTML).not.toBe(before);
+    vi.advanceTimersByTime(1000);
+    expect(content(host).innerHTML).not.toBe(before);
     player.next();
-    expect(content(host, 'title').innerHTML).toBe(before);
+    expect(content(host).innerHTML).toBe(before);
+    vi.advanceTimersByTime(5000);
+    expect(content(host).innerHTML).toBe(before);
   });
 
   it('shows the whole text, untouched, when the step is jumped to', () => {
     const { player, host } = present(deckWith(text('title', 'Typing')));
+    const before = content(host).innerHTML;
     player.goTo({ slide: 0, step: 1 });
-    expect(animations).toHaveLength(0);
-    expect(content(host, 'title').querySelector('[data-typed]')).toBeNull();
+    expect(content(host).innerHTML).toBe(before);
+    expect(host.querySelector('.build-caret')).toBeNull();
   });
 
-  it('presses anything else in whole, like a key', () => {
+  it('just shows anything that is not text', () => {
     const { player, host } = present(deckWith(box('card')));
     player.next();
-    expect(animations).toHaveLength(1);
-    expect(animations[0].target).toBe(host.querySelector('[data-element-id="card"]'));
-    expect(animations[0].options.duration).toBe(DEFAULT_KEY_PRESS_DURATION);
-    expect(animations[0].keyframes.at(-1)).toMatchObject({ scale: '1', translate: '0 0' });
+    const card = host.querySelector<HTMLElement>('[data-element-id="card"]')!;
+    expect(card.style.visibility).toBe('visible');
+    expect(host.querySelector('.build-caret')).toBeNull();
   });
 });
 
@@ -169,20 +184,26 @@ describe('keyboard in authoring HTML and the Build panel', () => {
     expect(html).toContain('data-build-duration="2000"');
   });
 
-  it('is a choice on any build card, timed for what it builds', () => {
-    for (const [element, ms] of [[text('title'), '1500'], [box('card'), '400']] as const) {
-      document.body.replaceChildren();
-      const deck = deckWith(element);
-      deck.slides[0].timeline[0].action.value = null;
-      const store = new EditorStore(deck, '/tmp/keyboard');
-      const host = document.createElement('div');
-      document.body.appendChild(host);
-      new TimelinePanel(host, store);
-      const select = host.querySelector<HTMLSelectElement>('.timeline-row select.build-action')!;
-      select.value = 'appear:keyboard';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      expect(store.slide!.timeline[0].action.value).toBe('keyboard');
-      expect(host.querySelector<HTMLInputElement>('.timeline-row input.build-duration')!.value).toBe(ms);
-    }
+  function panelFor(element: SlideElement): { store: EditorStore; select: HTMLSelectElement } {
+    const deck = deckWith(element);
+    deck.slides[0].timeline[0].action.value = null;
+    const store = new EditorStore(deck, '/tmp/keyboard');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    new TimelinePanel(host, store);
+    return { store, select: host.querySelector<HTMLSelectElement>('.timeline-row select.build-action')! };
+  }
+
+  it('is a choice on a text card, with a time', () => {
+    const { store, select } = panelFor(text('title'));
+    select.value = 'appear:keyboard';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(store.slide!.timeline[0].action).toMatchObject({ value: 'keyboard', duration: DEFAULT_KEYBOARD_DURATION });
+  });
+
+  it('is not offered for anything else', () => {
+    const { select } = panelFor(box('card'));
+    expect([...select.options].map((option) => option.value)).not.toContain('appear:keyboard');
+    expect([...select.options].map((option) => option.value)).toContain('appear:outline');
   });
 });

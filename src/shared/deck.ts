@@ -552,9 +552,9 @@ export const ActionSchema = z.object({
    * takes it out of) focus as it fades. On `appear`, `"pop"` grows the
    * element in from smaller, overshoots a little and settles, `"anvil"`
    * drops it straight down from above the slide, landing with a burst of dust,
-   * `"keyboard"` types text in a character at a time (anything else presses
-   * in like a key), and `"outline"` shows the element as its outline first
-   * and then fills it in.
+   * `"keyboard"` types text in a character at a time behind a moving caret,
+   * and `"outline"` shows the element as its outline first and then fills
+   * it in.
    *
    * On `lines` (a code element only), the line steps it builds through, e.g.
    * `"1-3; 4-6; highlight:5"`: each `;`-separated step reveals its lines, or

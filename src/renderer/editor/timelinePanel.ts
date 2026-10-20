@@ -382,8 +382,9 @@ export class TimelinePanel {
     optionAfter('appear:pop', 'pop in', 'appear:blur');
     // Named as Keynote names them, so a Keynote author finds them.
     optionAfter('appear:anvil', 'anvil', 'appear:pop');
-    optionAfter('appear:keyboard', 'keyboard', 'appear:anvil');
-    optionAfter('appear:outline', 'outline', 'appear:keyboard');
+    optionAfter('appear:outline', 'outline', 'appear:anvil');
+    // Only text has characters to type.
+    if (targetEl?.type === 'text') optionAfter('appear:keyboard', 'keyboard', 'appear:anvil');
     // Keynote's name for it: a shape drawn in as if by a pen.
     if (targetEl?.type === 'shape') optionAfter('appear:draw', 'line draw', 'appear:blur');
     optionAfter('disappear:dissolve', 'dissolve out', 'disappear');
@@ -403,7 +404,7 @@ export class TimelinePanel {
           e.action.value = null;
         }
         // A time belongs to an animation; switching between two keeps the author's.
-        if (isBuildEffectName(variant)) e.action.duration ??= defaultEffectDuration(variant, targetEl);
+        if (isBuildEffectName(variant)) e.action.duration ??= defaultEffectDuration(variant);
         else delete e.action.duration;
         applyEquationActionChoice(e, action.value, this.store.get().deck.themeStyle?.colors.accent);
         if (variant !== 'pop') {
@@ -415,7 +416,7 @@ export class TimelinePanel {
 
     // How long the animation takes, beside the action that uses it.
     const durationWrap = durationField(
-      effect ? effectDuration(entry, effect, slide) : 0,
+      effect ? effectDuration(entry, effect) : 0,
       (ms) => this.mutate(entry.id, (e) => { e.action.duration = ms; }),
       { inputClass: 'delay-input build-duration', label: 'Animation time' },
     );

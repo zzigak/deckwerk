@@ -57,8 +57,6 @@ export const DEFAULT_POP_DURATION = 500;
 export const DEFAULT_ANVIL_DURATION = 1000;
 /** How long text takes to type in by keyboard when its entry does not say. */
 export const DEFAULT_KEYBOARD_DURATION = 1500;
-/** How long anything else takes to press in like a key when its entry does not say. */
-export const DEFAULT_KEY_PRESS_DURATION = 400;
 /** How long an outline and then its fill take to come in when its entry does not say. */
 export const DEFAULT_OUTLINE_DURATION = 1500;
 /** The size a pop grows from, and the size it overshoots to, when its entry does not say. */
@@ -80,8 +78,8 @@ export function popScales(entry: TimelineEntry): { from: number; peak: number } 
  * `pop` grows the element in from smaller, overshoots a little and settles;
  * `anvil` drops it straight down from above the slide to stop dead in its
  * place, with a burst of dust at its bottom edge; `keyboard` types text in
- * a character at a time, each popping up a little as it lands (anything
- * else presses in like a key);
+ * a character at a time behind a moving caret (on anything but text it is
+ * an ordinary appear);
  * `outline` shows the element as its outline first and then fills it in.
  */
 export const BUILD_EFFECTS = ['draw', 'dissolve', 'blur', 'pop', 'anvil', 'keyboard', 'outline'] as const;
@@ -105,34 +103,33 @@ export function buildEffect(entry: TimelineEntry, slide: Slide): BuildEffect | n
     return value;
   }
   if (value === 'draw') return isDrawBuild(entry, slide) ? 'draw' : null;
+  // Only text has characters to type; anything else just appears.
+  if (value === 'keyboard') {
+    return type === 'appear' && findElement(slide, entry.action.target)?.type === 'text' ? 'keyboard' : null;
+  }
   if (isBuildEffectName(value) && type === 'appear') return value;
   return null;
 }
 
-/**
- * Milliseconds an effect takes on `target` when its entry does not say.
- * Typing takes as long as a line of text needs; a key press on anything
- * else is over in a moment.
- */
-export function defaultEffectDuration(effect: BuildEffect, target?: SlideElement): number {
+/** Milliseconds an effect takes when its entry does not say. */
+export function defaultEffectDuration(effect: BuildEffect): number {
   switch (effect) {
     case 'draw': return DEFAULT_DRAW_DURATION;
     case 'blur': return DEFAULT_BLUR_DURATION;
     case 'pop': return DEFAULT_POP_DURATION;
     case 'anvil': return DEFAULT_ANVIL_DURATION;
     case 'outline': return DEFAULT_OUTLINE_DURATION;
-    case 'keyboard':
-      return target && target.type !== 'text' ? DEFAULT_KEY_PRESS_DURATION : DEFAULT_KEYBOARD_DURATION;
+    case 'keyboard': return DEFAULT_KEYBOARD_DURATION;
     default: return DEFAULT_DISSOLVE_DURATION;
   }
 }
 
-/** Milliseconds an animated build takes; `slide` holds its target, for defaults that depend on it. */
-export function effectDuration(entry: TimelineEntry, effect: BuildEffect, slide?: Slide): number {
+/** Milliseconds an animated build takes. */
+export function effectDuration(entry: TimelineEntry, effect: BuildEffect): number {
   return entry.action.duration
     ?? (effect === 'terms' ? DEFAULT_TERM_DURATION
       : effect === 'emphasis' ? defaultEmphasisDuration(entry.action.type as EmphasisType)
-      : defaultEffectDuration(effect, slide && findElement(slide, entry.action.target)));
+      : defaultEffectDuration(effect));
 }
 
 /**

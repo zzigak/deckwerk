@@ -52,6 +52,28 @@
     rgb(176 168 158 / 75%), rgb(176 168 158 / 40%) 55%, rgb(176 168 158 / 0%));
 }
 
+/* A keyboard build's caret: a thin bar the height of the line it stands in,
+   in the colour of the text around it. It sits between two characters and
+   takes no room of its own. */
+.build-caret {
+  position: relative;
+}
+
+.build-caret::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -0.04em;
+  width: max(2px, 0.08em);
+  background: currentColor;
+}
+
+/* A list item whose first character has not been typed yet has no marker. */
+.build-unmarked::before {
+  visibility: hidden;
+}
+
 /* An outline build's first look at text: the letters as strokes alone, each
    run in its own colour (the stroke is currentColor), with none of the box's
    own paint. A disc bullet becomes a ring to match. */

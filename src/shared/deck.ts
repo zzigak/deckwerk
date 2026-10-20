@@ -570,11 +570,8 @@ export const ActionSchema = z.object({
    * line or arrow in from its start to its end. On `appear` or `disappear`,
    * `"dissolve"` fades the element in or out and `"blur"` brings it into (or
    * takes it out of) focus as it fades. On `appear`, `"pop"` grows the
-   * element in from smaller, overshoots a little and settles, `"anvil"`
-   * drops it straight down from above the slide, landing in a cloud of smoke,
-   * `"keyboard"` types text in a character at a time behind a moving caret,
-   * and `"trace"` sketches it in: pen strokes race round its outlines and
-   * fade while the element fades in underneath.
+   * element in from smaller, overshoots a little and settles, and
+   * `"keyboard"` types text in a character at a time behind a moving caret.
    *
    * On `lines` (a code element only), the line steps it builds through, e.g.
    * `"1-3; 4-6; highlight:5"`: each `;`-separated step reveals its lines, or

@@ -474,7 +474,7 @@ describe('choosing dissolve from the Build panel', () => {
     const select = () => host.querySelector<HTMLSelectElement>('.timeline-row select.build-action')!;
     expect([...select().options].map((option) => option.value))
       .toEqual([
-        'appear', 'appear:dissolve', 'appear:blur', 'appear:pop', 'appear:anvil', 'appear:keyboard', 'appear:trace', 'appear:paragraph',
+        'appear', 'appear:dissolve', 'appear:blur', 'appear:pop', 'appear:keyboard', 'appear:paragraph',
         'disappear', 'disappear:dissolve', 'disappear:blur', 'play', 'pause',
         // Any object can pulse, jiggle or pop for emphasis (equation builds add them for every element).
         'pulse', 'pulse:lift', 'jiggle', 'pop',

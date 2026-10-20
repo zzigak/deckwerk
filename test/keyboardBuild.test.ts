@@ -204,6 +204,6 @@ describe('keyboard in authoring HTML and the Build panel', () => {
   it('is not offered for anything else', () => {
     const { select } = panelFor(box('card'));
     expect([...select.options].map((option) => option.value)).not.toContain('appear:keyboard');
-    expect([...select.options].map((option) => option.value)).toContain('appear:trace');
+    expect([...select.options].map((option) => option.value)).toContain('appear:pop');
   });
 });

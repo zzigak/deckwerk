@@ -40,7 +40,6 @@ import {
   releaseDecodedVideo,
 } from './decodedVideoPool.js';
 import { applyStaticSlideState } from './staticState.js';
-import { traceIn } from './traceBuild.js';
 import type { VideoBlobCache } from './videoBlobCache.js';
 import {
   essentialMorphPairs,
@@ -1363,14 +1362,7 @@ export class Player {
     if (effect === 'draw') this.drawIn(slide, entry, duration);
     else if (fade && entry.action.type === 'appear') this.dissolveIn(target, duration, fade === 'blur');
     else if (effect === 'pop') this.popIn(target, duration, popScales(entry));
-    else if (effect === 'anvil') this.anvilIn(slide, target, duration);
     else if (effect === 'keyboard') this.keyboardIn(target, duration);
-    else if (effect === 'trace') {
-      const el = slide.elements.find((candidate) => candidate.id === target);
-      const node = this.nodeFor(target);
-      const finish = el && node ? traceIn(node, el, duration) : null;
-      if (finish) this.effects.push(finish);
-    }
     if (equation) this.effects.push(equation());
     return duration;
   }
@@ -1423,50 +1415,6 @@ export class Player {
       { duration, fill: 'none' },
     );
     this.effects.push(() => animation.finish());
-  }
-
-  /**
-   * Drop an element in like Keynote's Anvil: it falls straight down from
-   * above the slide, gathering speed as a weight does, and stops dead in its
-   * place. At that moment smoke billows out from under its bottom edge and
-   * specks of debris fly up; the object itself does not move again.
-   *
-   * The fall rides `translate`, which acts in the slide's own axes outside
-   * the element's rotation, so a turned object still falls straight down.
-   * The smoke is a separate layer laid over the element, removed when it has
-   * cleared: nothing of it is ever part of a resting slide.
-   */
-  private anvilIn(slide: Slide, id: string, duration: number): void {
-    const el = slide.elements.find((candidate) => candidate.id === id);
-    const node = this.nodeFor(id);
-    if (!el || !node?.animate || duration <= 0 || node.style.visibility === 'hidden') return;
-    // The element's upright bounding box, as it sits on the slide.
-    const turn = (el.rot * Math.PI) / 180;
-    const boxW = Math.abs(el.w * Math.cos(turn)) + Math.abs(el.h * Math.sin(turn));
-    const boxH = Math.abs(el.w * Math.sin(turn)) + Math.abs(el.h * Math.cos(turn));
-    const floor = el.y + el.h / 2 + boxH / 2;
-    // From wholly above the slide's top edge, accelerating all the way down
-    // (an ease-in cubic: fastest at the instant it lands), then still.
-    const drop = floor + ANVIL_CLEARANCE;
-    // The smoke comes out from under what is seen: a title's words, not the
-    // whole width of the box they sit at the top of.
-    const ground = (el.type === 'text' && !el.rot ? this.inkedExtent(node, el) : null)
-      ?? { left: el.x + el.w / 2 - boxW / 2, right: el.x + el.w / 2 + boxW / 2, top: floor - boxH, bottom: floor };
-    const animation = node.animate(
-      [
-        { translate: `0 ${-drop}px`, easing: 'cubic-bezier(.32,0,.67,0)' },
-        { translate: '0 0', offset: ANVIL_IMPACT },
-        { translate: '0 0' },
-      ],
-      { duration, fill: 'none' },
-    );
-    const smoke = this.dustAt(
-      node, (ground.left + ground.right) / 2, ground.bottom, ground.right - ground.left, ground.bottom - ground.top,
-      duration * ANVIL_IMPACT, duration * (1 - ANVIL_IMPACT),
-    );
-    const remove = (): void => smoke.remove();
-    void animation.finished.then(remove, remove);
-    this.effects.push(() => { animation.finish(); remove(); });
   }
 
   /**
@@ -1547,141 +1495,6 @@ export class Player {
     };
     timer = setTimeout(tick, step);
     this.effects.push(finish);
-  }
-
-  /**
-   * Where an upright text element's words sit, in slide pixels: their left
-   * and right ends, the top of the first line and the bottom of the last.
-   * Null when nothing has been laid out to measure.
-   */
-  private inkedExtent(
-    node: HTMLElement,
-    el: SlideElement,
-  ): { left: number; right: number; top: number; bottom: number } | null {
-    // The union of the text's own boxes: a paragraph's box is as wide as
-    // the text box whatever its words are.
-    const content = node.querySelector('.text-content') ?? node;
-    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    const ink = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
-    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-      if (!/\S/.test(text.textContent ?? '')) continue;
-      range.selectNodeContents(text);
-      const rect = range.getBoundingClientRect?.();
-      if (!rect || !(rect.width > 0)) continue;
-      ink.left = Math.min(ink.left, rect.left);
-      ink.right = Math.max(ink.right, rect.right);
-      ink.top = Math.min(ink.top, rect.top);
-      ink.bottom = Math.max(ink.bottom, rect.bottom);
-    }
-    const box = node.getBoundingClientRect();
-    if (!(ink.right > ink.left) || !(box.width > 0)) return null;
-    // The stage is scaled to the window; the box's own width gives the factor.
-    const scale = box.width / el.w;
-    return {
-      left: el.x + (ink.left - box.left) / scale,
-      right: el.x + (ink.right - box.left) / scale,
-      top: Math.max(el.y, el.y + (ink.top - box.top) / scale),
-      bottom: Math.min(el.y + el.h, el.y + (ink.bottom - box.top) / scale),
-    };
-  }
-
-  /**
-   * What an anvil throws up as it lands, held back by `delay` until the
-   * moment of impact: soft puffs of smoke that billow out from under the
-   * bottom edge to both sides, growing, drifting out along the floor and a
-   * little up, and fading; and a spray of small specks that fly up and out
-   * in arcs and fall back. Laid just in front of the object.
-   */
-  private dustAt(
-    node: HTMLElement,
-    centerX: number,
-    floor: number,
-    width: number,
-    height: number,
-    delay: number,
-    duration: number,
-  ): HTMLElement {
-    const layer = document.createElement('div');
-    layer.className = 'build-dust';
-    layer.setAttribute('aria-hidden', 'true');
-    node.after(layer);
-    // Clouds scale with the object, within reason: a footnote raises a wisp,
-    // a full-width banner a proper cloud.
-    const size = Math.min(220, Math.max(48, Math.min(width * 0.45, height * 0.9)));
-    // A fixed scatter rather than a random one: the same landing looks the
-    // same every time it is played.
-    const scatter = (i: number, salt: number): number => ((Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453) % 1 + 1) % 1;
-    for (let i = 0; i < SMOKE_PUFFS; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      // Mostly from out towards the ends of the edge, travelling out past
-      // them; the further out a puff starts, the further it goes.
-      const along = 0.35 + scatter(i, 1) * 0.65;
-      const startX = centerX + side * along * width * 0.5;
-      const reach = side * size * (0.2 + scatter(i, 2) * 0.4 + along * 0.9);
-      const rise = size * (0.05 + scatter(i, 3) * 0.3);
-      const grow = 1.3 + scatter(i, 4) * 0.8;
-      const turn = Math.round(scatter(i, 5) * 360);
-      const puffSize = size * (0.4 + scatter(i, 6) * 0.4);
-      const puff = document.createElement('span');
-      puff.className = 'smoke';
-      puff.style.left = `${startX - puffSize / 2}px`;
-      // Its middle a little below the floor: it hugs the ground.
-      puff.style.top = `${floor - puffSize * 0.4}px`;
-      puff.style.width = `${puffSize}px`;
-      puff.style.height = `${puffSize}px`;
-      layer.appendChild(puff);
-      // It bursts out fast and slows as it spreads; it thins out more evenly.
-      puff.animate?.(
-        [
-          { transform: `translate(0, 0) scale(0.35) rotate(${turn}deg)`, easing: 'cubic-bezier(.1,.75,.25,1)' },
-          { transform: `translate(${reach}px, ${-rise}px) scale(${grow}) rotate(${turn + side * 50}deg)` },
-        ],
-        { duration, delay, fill: 'backwards' },
-      );
-      puff.animate?.(
-        [{ opacity: '0' }, { opacity: '0.95', offset: 0.05 }, { opacity: '0.7', offset: 0.4 }, { opacity: '0' }],
-        { duration, delay, fill: 'backwards' },
-      );
-    }
-    // Specks: each flies out at a steady pace while it climbs and falls, so
-    // its path is an arc. The two motions ride two boxes, one in the other.
-    const speckTime = duration * 0.8;
-    for (let i = 0; i < DUST_SPECKS; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const dot = Math.max(3, Math.min(9, size * (0.025 + scatter(i, 7) * 0.03)));
-      const startX = centerX + side * (0.5 + scatter(i, 8) * 0.5) * width * 0.5;
-      const reach = side * size * (0.4 + scatter(i, 9) * 1.1);
-      const peak = size * (0.35 + scatter(i, 10) * 0.6);
-      const speck = document.createElement('span');
-      speck.className = 'speck';
-      speck.style.left = `${startX - dot / 2}px`;
-      speck.style.top = `${floor - dot}px`;
-      speck.style.width = `${dot}px`;
-      speck.style.height = `${dot}px`;
-      const body = document.createElement('span');
-      speck.appendChild(body);
-      layer.appendChild(speck);
-      speck.animate?.(
-        [
-          { opacity: '0', transform: 'translateX(0)' },
-          { opacity: '1', offset: 0.03 },
-          { opacity: '1', offset: 0.6 },
-          { opacity: '0', transform: `translateX(${reach}px)` },
-        ],
-        { duration: speckTime, delay, fill: 'backwards' },
-      );
-      // Up decelerating, down accelerating: gravity, near enough.
-      body.animate?.(
-        [
-          { transform: 'translateY(0)', easing: 'cubic-bezier(.5,1,.89,1)' },
-          { transform: `translateY(${-peak}px)`, offset: 0.45, easing: 'cubic-bezier(.11,0,.5,0)' },
-          { transform: `translateY(${peak * 0.15}px)` },
-        ],
-        { duration: speckTime, delay, fill: 'backwards' },
-      );
-    }
-    return layer;
   }
 
   /**
@@ -2373,13 +2186,6 @@ export function matchMorphElements(
 
 /** How far out of focus a blur build starts (or ends), in canvas px. */
 const BLUR_RADIUS = 24;
-/** How far above the slide's top edge an anvil starts its fall, in canvas px. */
-const ANVIL_CLEARANCE = 40;
-/** The point in an anvil's time at which it hits the floor; the rest is its smoke. */
-const ANVIL_IMPACT = 0.4;
-/** How many puffs of smoke, and how many specks, an anvil's landing throws up. */
-const SMOKE_PUFFS = 28;
-const DUST_SPECKS = 10;
 
 /**
  * Lay every character of some rendered text in a span of its own, in reading

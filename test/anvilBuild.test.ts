@@ -10,10 +10,10 @@ import { installCanvasDomShims } from './support/canvasHarness.js';
 
 /**
  * Anvil: an object drops straight down from above the slide, accelerating,
- * and stops dead in its place, as Keynote's Anvil does; at that moment a
- * burst of dust spreads out along its bottom edge and fades. The object
- * itself never moves after it lands, and the dust is only ever there while
- * the build plays.
+ * and stops dead in its place, as Keynote's Anvil does; at that moment soft
+ * smoke billows out from under its bottom edge and fades, and specks of
+ * debris fly up in arcs and fall back. The object itself never moves after
+ * it lands, and the smoke is only ever there while the build plays.
  */
 
 const slide = { id: 's', elements: [], timeline: [] } as unknown as Slide;
@@ -99,17 +99,21 @@ describe('dropping an anvil while presenting', () => {
     expect(host.querySelector('.build-dust')).not.toBeNull();
   });
 
-  it('bursts its dust out at the moment of impact, along the bottom edge, and fades it', () => {
+  it('billows smoke out from under the bottom edge at the moment of impact, and fades it', () => {
     const { player, host } = present(deckWith({ duration: 1000 }));
     player.next();
-    const puffs = [...host.querySelectorAll<HTMLElement>('.build-dust > span')];
-    expect(puffs.length).toBeGreaterThan(4);
+    const puffs = [...host.querySelectorAll<HTMLElement>('.build-dust > .smoke')];
+    expect(puffs.length).toBeGreaterThan(10);
     for (const puff of puffs) {
-      const top = parseFloat(puff.style.top) + parseFloat(puff.style.height) / 2;
-      expect(top).toBeCloseTo(400);
+      // Each starts at the floor (the bottom edge, at 400) and within the object's width.
+      const top = parseFloat(puff.style.top);
+      const middle = parseFloat(puff.style.left) + parseFloat(puff.style.width) / 2;
+      expect(top).toBeLessThan(400);
+      expect(top + parseFloat(puff.style.height)).toBeGreaterThan(400);
+      expect(middle).toBeGreaterThanOrEqual(200);
+      expect(middle).toBeLessThanOrEqual(600);
     }
     const clouds = animations.filter((animation) => puffs.includes(animation.target as HTMLElement));
-    expect(clouds.length).toBeGreaterThanOrEqual(puffs.length);
     // Held back until the object lands, unseen until then, and gone at the end.
     for (const cloud of clouds) expect(cloud.options.delay).toBeGreaterThan(300);
     const fades = clouds.filter((cloud) => cloud.keyframes.some((frame) => 'opacity' in frame));
@@ -117,6 +121,26 @@ describe('dropping an anvil while presenting', () => {
     for (const fade of fades) {
       expect(fade.keyframes[0].opacity).toBe('0');
       expect(fade.keyframes.at(-1)!.opacity).toBe('0');
+    }
+    // Growing as it drifts out to its own side.
+    const growths = clouds.filter((cloud) => cloud.keyframes.some((frame) => 'transform' in frame));
+    for (const growth of growths) expect(String(growth.keyframes.at(-1)!.transform)).toMatch(/scale\((1\.|2)/);
+  });
+
+  it('throws specks up and out in arcs that fall back', () => {
+    const { player, host } = present(deckWith({ duration: 1000 }));
+    player.next();
+    const specks = [...host.querySelectorAll<HTMLElement>('.build-dust > .speck')];
+    expect(specks.length).toBeGreaterThan(4);
+    for (const speck of specks) {
+      const across = animations.find((animation) => animation.target === speck)!;
+      const rise = animations.find((animation) => animation.target === speck.firstElementChild)!;
+      expect(across.keyframes.at(-1)!.transform).toMatch(/^translateX\(-?[\d.]+px\)$/);
+      const heights = rise.keyframes.map((frame) => Number(/translateY\((-?[\d.]+)/.exec(String(frame.transform))![1]));
+      // Up, then back down past where it started.
+      expect(heights[1]).toBeLessThan(0);
+      expect(heights[2]).toBeGreaterThan(heights[1]);
+      expect(rise.options.delay).toBeGreaterThan(300);
     }
   });
 

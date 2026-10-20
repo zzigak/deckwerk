@@ -562,7 +562,7 @@ export const ActionSchema = z.object({
    * `"dissolve"` fades the element in or out and `"blur"` brings it into (or
    * takes it out of) focus as it fades. On `appear`, `"pop"` grows the
    * element in from smaller, overshoots a little and settles, `"anvil"`
-   * drops it straight down from above the slide, landing with a burst of dust,
+   * drops it straight down from above the slide, landing in a cloud of smoke,
    * `"keyboard"` types text in a character at a time behind a moving caret,
    * and `"outline"` shows the element as its outline first and then fills
    * it in.

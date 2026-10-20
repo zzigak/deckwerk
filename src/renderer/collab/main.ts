@@ -11,6 +11,7 @@ import { CANVAS_NOTICE_EVENT, EditorCanvas } from '../editor/canvas.js';
 import { SpeakerNotesDrawer } from '../editor/speakerNotesDrawer.js';
 import { CanvasRulers } from '../editor/rulers.js';
 import { createDeckWerkButton } from '../editor/aboutDialog.js';
+import { installSettingsShortcut } from '../editor/settingsDialog.js';
 import { setCommentAuthor, setCommentLinks } from '../editor/comments.js';
 import { findComment } from '@shared/comments.js';
 import { CssEditor } from '../editor/cssEditor.js';
@@ -76,6 +77,7 @@ import { slideColors } from '@shared/slideColors.js';
 
 applyUiTheme();
 applyUiPreferences();
+installSettingsShortcut();
 
 /**
  * Browser collaboration shell: the same canvas, rail, inspector, theme

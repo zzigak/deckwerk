@@ -16,6 +16,7 @@ import {
 } from '../uiTheme.js';
 import { version } from '../../../package.json';
 import { showAboutDialog } from './aboutDialog.js';
+import { docsDialogButton } from './docsLink.js';
 import { installedFontFamilies } from './fontPicker.js';
 
 const SETTINGS_DIALOG_ID = 'deckwerk-settings';
@@ -176,7 +177,7 @@ export function showSettingsDialog(): void {
   const aboutButton = document.createElement('button');
   aboutButton.type = 'button';
   aboutButton.textContent = 'About DeckWerk…';
-  about.append(identity, aboutButton);
+  about.append(identity, aboutButton, docsDialogButton(() => dismiss()));
 
   const actions = document.createElement('div');
   actions.className = 'workflow-actions';

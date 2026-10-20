@@ -75,6 +75,20 @@ describe('DeckWerk Docs in the editor', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 
+  it('offers the docs from the About dialog too, closing it first', () => {
+    const openDocs = vi.fn();
+    Object.assign(window, { api: { openDocs } });
+    const brand = createDeckWerkButton();
+    document.body.appendChild(brand);
+    brand.querySelector<HTMLButtonElement>('.brand-button')!.click();
+    menuItem('About DeckWerk')!.click();
+    const docs = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find((button) => button.textContent === 'DeckWerk Docs')!;
+    docs.click();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(openDocs).toHaveBeenCalledOnce();
+  });
+
   it('asks the main process for the docs window over docs:open', async () => {
     await import('../src/preload/index.js');
     const api = electron.exposed.api as Window['api'];

@@ -73,7 +73,7 @@ vi.mock('electron', () => ({
 }));
 
 const {
-  docsNavigation, installHelpMenu, openDocs, setDocsTheme, DOCS_ACCELERATOR,
+  docsHelpMenu, docsNavigation, installHelpMenu, openDocs, setDocsTheme, DOCS_ACCELERATOR,
 } = await import('../src/main/docs.js');
 
 let checkout = '';
@@ -226,5 +226,7 @@ describe('the Help menu', () => {
     expect(DOCS_ACCELERATOR).toBe(process.platform === 'darwin' ? 'Command+?' : 'F1');
     (docs.click as () => void)();
     expect(electron.created).toHaveLength(1);
+    // The same Help menu, for a menu bar built elsewhere to end with.
+    expect(docsHelpMenu()).toMatchObject({ role: 'help', submenu: [{ label: 'DeckWerk Docs' }] });
   });
 });

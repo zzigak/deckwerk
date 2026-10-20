@@ -53,7 +53,7 @@ import type {
   VideoPosterResult,
 } from '@shared/ipc.js';
 import { installAssetProtocol, registerAssetScheme } from './assetProtocol.js';
-import { docsSiteDir, installHelpMenu, openDocs } from './docs.js';
+import { docsHelpMenu, docsSiteDir, installHelpMenu, openDocs } from './docs.js';
 import {
   createDeck,
   deckFolderPath,
@@ -604,13 +604,17 @@ app.whenReady().then(async () => {
   }
 
   if (process.platform === 'darwin') {
-    Menu.setApplicationMenu(Menu.buildFromTemplate(macAppMenuTemplate(app.name, () => {
-      BrowserWindow.getFocusedWindow()?.webContents.send(IPC.settingsOpen);
-    })));
+    Menu.setApplicationMenu(Menu.buildFromTemplate([
+      ...macAppMenuTemplate(app.name, () => {
+        BrowserWindow.getFocusedWindow()?.webContents.send(IPC.settingsOpen);
+      }),
+      docsHelpMenu(),
+    ]));
+  } else {
+    installHelpMenu();
   }
 
   installAssetProtocol();
-  installHelpMenu();
   registerHandlers();
 
   const initial = deckDirFromArgv();

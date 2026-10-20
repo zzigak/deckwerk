@@ -47,7 +47,19 @@ module.exports = {
   // Every platform ships the frozen Keynote importer, which carries its own
   // Python. scripts/assert-importer-fresh.cjs fails the pack if it is missing
   // or stale, so this path is never allowed to be absent.
-  extraResources: [{ from: 'build/importers', to: 'importers' }],
+  //
+  // The docs page ships too, so Help opens the docs for this very version,
+  // offline (src/main/docs.ts). It is the site's folder rather than just
+  // docs/, because the page takes its icon from ../assets/icon.svg; the
+  // scripts that generate the page and its pictures stay behind.
+  extraResources: [
+    { from: 'build/importers', to: 'importers' },
+    {
+      from: 'site',
+      to: 'site',
+      filter: ['docs/**', '!docs/media-src{,/**}', '!docs/render.mjs', 'assets/icon.svg'],
+    },
+  ],
   beforePack: 'scripts/assert-importer-fresh.cjs',
   // Without a Developer ID the mac app is ad-hoc signed here instead, so it
   // still verifies and runs; see the script for why skipping signing broke it.

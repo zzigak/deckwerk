@@ -1,14 +1,15 @@
 import { appearanceMenuSection } from '../uiTheme.js';
 import { createToolbarPicker } from './exportPicker.js';
 import { settingsShortcut, showSettingsDialog } from './settingsDialog.js';
+import { openDocs } from './docsLink.js';
 
 const ABOUT_DIALOG_ID = 'deckwerk-about';
 
 /**
  * The product wordmark at the leading edge of editor toolbars. It opens the
- * app menu: About, Settings (the chrome's font and scale) and the chrome's
- * appearance — things set once rather than reached for while editing, so they
- * stay out of the toolbar.
+ * app menu: About, the docs, Settings (the chrome's font and scale) and the
+ * chrome's appearance — things set once rather than reached for while
+ * editing, so they stay out of the toolbar.
  */
 export function createDeckWerkButton(): HTMLElement {
   const button = document.createElement('button');
@@ -18,6 +19,7 @@ export function createDeckWerkButton(): HTMLElement {
   button.title = 'DeckWerk';
   return createToolbarPicker('DeckWerk', [
     { label: 'About DeckWerk', action: showAboutDialog },
+    { label: 'DeckWerk Docs', action: () => openDocs() },
     { label: 'Settings…', action: showSettingsDialog, shortcut: settingsShortcut() },
     appearanceMenuSection(),
   ], { trigger: button });

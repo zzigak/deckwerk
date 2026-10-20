@@ -53,6 +53,7 @@ import type {
   VideoPosterResult,
 } from '@shared/ipc.js';
 import { installAssetProtocol, registerAssetScheme } from './assetProtocol.js';
+import { installHelpMenu, openDocs } from './docs.js';
 import {
   createDeck,
   deckFolderPath,
@@ -609,6 +610,7 @@ app.whenReady().then(async () => {
   }
 
   installAssetProtocol();
+  installHelpMenu();
   registerHandlers();
 
   const initial = deckDirFromArgv();
@@ -1194,6 +1196,10 @@ function registerHandlers(): void {
     win.webContents.once('did-finish-load', () => {
       win.webContents.send(IPC.rasterOpen, payload);
     });
+  });
+
+  ipcMain.handle(IPC.docsOpen, (_event, anchor?: string) => {
+    openDocs(anchor);
   });
 
   /**

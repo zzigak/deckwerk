@@ -237,6 +237,8 @@ const api = {
     ipcRenderer.invoke(IPC.rasterOpen, payload),
   saveRaster: (req: RasterSaveRequest): Promise<RasterResult> =>
     ipcRenderer.invoke(IPC.rasterSave, req),
+  /** The docs in their own window; `anchor` is a feature id such as `rulers`. */
+  openDocs: (anchor?: string): Promise<void> => ipcRenderer.invoke(IPC.docsOpen, anchor),
 
   /** Deck-relative asset path -> a URL this window can load. */
   assetUrl: (src: string): string =>

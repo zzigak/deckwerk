@@ -20,6 +20,7 @@ import {
   equationBuildButtons,
   equationBuildControls,
 } from './equationBuildPanel.js';
+import { docsLinkButton } from './docsLink.js';
 import { countParagraphs, paragraphTexts } from '@shared/paragraphs.js';
 import { describeElement, elementKind, renderElementLabel } from './elementLabel.js';
 import type { EditorStore } from './store.js';
@@ -98,7 +99,7 @@ export class TimelinePanel {
     const title = document.createElement('h3');
     title.className = 'insp-title';
     title.textContent = 'Build';
-    header.appendChild(title);
+    header.append(title, docsLinkButton('animations', 'Builds'));
     this.host.appendChild(header);
     if (this.preview) this.host.appendChild(this.previewControls(slide.timeline.length > 0));
 

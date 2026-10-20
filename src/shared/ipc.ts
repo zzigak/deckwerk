@@ -53,6 +53,8 @@ export const IPC = {
   rasterOpen: 'raster:open',
   rasterSave: 'raster:save',
   rasterDone: 'raster:done',
+  /** Open the docs window, optionally at one feature's anchor. */
+  docsOpen: 'docs:open',
   keynoteImport: 'keynote:import',
   pptxImport: 'pptx:import',
   exportBundle: 'export:bundle',

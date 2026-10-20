@@ -1359,6 +1359,9 @@ body.panel-resizing iframe { pointer-events: none; }
 }
 
 .icon-button:hover { color: var(--danger); background: transparent; }
+/* A way to the docs, not a removal: it lights up, it does not warn. */
+.icon-button.docs-link { font-size: 13px; font-weight: 600; }
+.icon-button.docs-link:hover, .icon-button.docs-link:focus-visible { color: var(--text); }
 
 /* --- status bar --- */
 

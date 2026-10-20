@@ -397,7 +397,7 @@ export class TimelinePanel {
     optionAfter('appear:pop', 'pop in', 'appear:blur');
     // Named as Keynote names them, so a Keynote author finds them.
     optionAfter('appear:anvil', 'anvil', 'appear:pop');
-    optionAfter('appear:outline', 'outline', 'appear:anvil');
+    optionAfter('appear:trace', 'trace', 'appear:anvil');
     // Only text has characters to type.
     if (targetEl?.type === 'text') optionAfter('appear:keyboard', 'keyboard', 'appear:anvil');
     // Keynote's name for it: a shape drawn in as if by a pen.

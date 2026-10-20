@@ -57,8 +57,8 @@ export const DEFAULT_POP_DURATION = 500;
 export const DEFAULT_ANVIL_DURATION = 1000;
 /** How long text takes to type in by keyboard when its entry does not say. */
 export const DEFAULT_KEYBOARD_DURATION = 1500;
-/** How long an outline and then its fill take to come in when its entry does not say. */
-export const DEFAULT_OUTLINE_DURATION = 1500;
+/** How long a trace's pen takes to sketch an object in when its entry does not say. */
+export const DEFAULT_TRACE_DURATION = 2000;
 /** The size a pop grows from, and the size it overshoots to, when its entry does not say. */
 export const DEFAULT_POP_FROM = 0.6;
 export const DEFAULT_POP_PEAK = 1.06;
@@ -80,9 +80,11 @@ export function popScales(entry: TimelineEntry): { from: number; peak: number } 
  * place, smoke billowing out from under it; `keyboard` types text in
  * a character at a time behind a moving caret (on anything but text it is
  * an ordinary appear);
- * `outline` shows the element as its outline first and then fills it in.
+ * `trace` sketches the element in, as Keynote's Trace does: quick pen
+ * strokes race round the outlines of its pieces and fade behind the pen
+ * while the element itself fades in underneath.
  */
-export const BUILD_EFFECTS = ['draw', 'dissolve', 'blur', 'pop', 'anvil', 'keyboard', 'outline'] as const;
+export const BUILD_EFFECTS = ['draw', 'dissolve', 'blur', 'pop', 'anvil', 'keyboard', 'trace'] as const;
 export type BuildEffectName = typeof BUILD_EFFECTS[number];
 export type BuildEffect = BuildEffectName | 'terms' | 'emphasis';
 
@@ -118,7 +120,7 @@ export function defaultEffectDuration(effect: BuildEffect): number {
     case 'blur': return DEFAULT_BLUR_DURATION;
     case 'pop': return DEFAULT_POP_DURATION;
     case 'anvil': return DEFAULT_ANVIL_DURATION;
-    case 'outline': return DEFAULT_OUTLINE_DURATION;
+    case 'trace': return DEFAULT_TRACE_DURATION;
     case 'keyboard': return DEFAULT_KEYBOARD_DURATION;
     default: return DEFAULT_DISSOLVE_DURATION;
   }

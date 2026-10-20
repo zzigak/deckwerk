@@ -564,8 +564,8 @@ export const ActionSchema = z.object({
    * element in from smaller, overshoots a little and settles, `"anvil"`
    * drops it straight down from above the slide, landing in a cloud of smoke,
    * `"keyboard"` types text in a character at a time behind a moving caret,
-   * and `"outline"` shows the element as its outline first and then fills
-   * it in.
+   * and `"trace"` sketches it in: pen strokes race round its outlines and
+   * fade while the element fades in underneath.
    *
    * On `lines` (a code element only), the line steps it builds through, e.g.
    * `"1-3; 4-6; highlight:5"`: each `;`-separated step reveals its lines, or

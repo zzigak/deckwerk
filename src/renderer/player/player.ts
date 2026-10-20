@@ -32,6 +32,7 @@ import {
   releaseDecodedVideo,
 } from './decodedVideoPool.js';
 import { applyStaticSlideState } from './staticState.js';
+import { traceIn } from './traceBuild.js';
 import type { VideoBlobCache } from './videoBlobCache.js';
 import {
   essentialMorphPairs,
@@ -1334,7 +1335,12 @@ export class Player {
     else if (effect === 'pop') this.popIn(target, duration, popScales(entry));
     else if (effect === 'anvil') this.anvilIn(slide, target, duration);
     else if (effect === 'keyboard') this.keyboardIn(target, duration);
-    else if (effect === 'outline') this.outlineIn(slide, entry, duration);
+    else if (effect === 'trace') {
+      const el = slide.elements.find((candidate) => candidate.id === target);
+      const node = this.nodeFor(target);
+      const finish = el && node ? traceIn(node, el, duration) : null;
+      if (finish) this.effects.push(finish);
+    }
     if (equation) this.effects.push(equation());
     return duration;
   }
@@ -1511,87 +1517,6 @@ export class Player {
     };
     timer = setTimeout(tick, step);
     this.effects.push(finish);
-  }
-
-  /**
-   * Bring an element in outline first, then fill, as Keynote's Outline does.
-   * Text shows its letters as strokes alone, which the filled letters then
-   * fade in over while the strokes fade away; a shape traces its outline and
-   * fills (Line Draw paced the other way round); anything else, a picture or
-   * a video, has its frame traced before it fades in inside it.
-   */
-  private outlineIn(slide: Slide, entry: TimelineEntry, duration: number): void {
-    const el = slide.elements.find((candidate) => candidate.id === entry.action.target);
-    if (el?.type === 'shape') {
-      this.drawIn(slide, entry, duration);
-      return;
-    }
-    const node = this.nodeFor(entry.action.target);
-    if (!el || !node?.animate || duration <= 0 || node.style.visibility === 'hidden') return;
-    const opacity = getComputedStyle(node).opacity || '1';
-    // The lines: a stroked copy of the text, or a frame round anything else,
-    // laid just over the element and gone once the fill has come in.
-    const lines = el.type === 'text' ? this.outlineCopy(node) : this.outlineFrame(node);
-    const drawn = lines.animate(
-      [
-        { opacity: '0', easing: 'ease-out' },
-        { opacity, offset: OUTLINE_TRACE * 0.6 },
-        { opacity, offset: OUTLINE_TRACE, easing: 'ease-in-out' },
-        { opacity: '0' },
-      ],
-      { duration, fill: 'forwards' },
-    );
-    const trace = lines.querySelector('rect')?.animate?.(
-      [{ strokeDashoffset: '1', easing: 'ease-in-out' }, { strokeDashoffset: '0', offset: OUTLINE_TRACE }, { strokeDashoffset: '0' }],
-      { duration, fill: 'forwards' },
-    );
-    const filling = node.animate(
-      [
-        { opacity: '0' },
-        { opacity: '0', offset: OUTLINE_TRACE - 0.1, easing: 'ease-in-out' },
-        { opacity },
-      ],
-      { duration, fill: 'none' },
-    );
-    const remove = (): void => lines.remove();
-    void drawn.finished.then(remove, remove);
-    this.effects.push(() => {
-      filling.finish();
-      drawn.cancel();
-      trace?.cancel();
-      remove();
-    });
-  }
-
-  /**
-   * A copy of a text element showing only the outlines of its letters, each
-   * run stroked in its own colour (player.css's `.build-outline`), and none of
-   * the box's own paint.
-   */
-  private outlineCopy(node: HTMLElement): HTMLElement {
-    const copy = node.cloneNode(true) as HTMLElement;
-    copy.removeAttribute('data-element-id');
-    copy.setAttribute('aria-hidden', 'true');
-    copy.classList.add('build-outline');
-    copy.style.pointerEvents = 'none';
-    node.after(copy);
-    return copy;
-  }
-
-  /** A frame laid round an element's box, in the slide's text colour, to be traced. */
-  private outlineFrame(node: HTMLElement): HTMLElement {
-    const frame = document.createElement('div');
-    frame.className = 'build-outline-frame';
-    frame.setAttribute('aria-hidden', 'true');
-    for (const property of ['left', 'top', 'width', 'height', 'transform'] as const) {
-      frame.style[property] = node.style[property];
-    }
-    frame.style.color = getComputedStyle(node).color;
-    // pathLength 1, so a dash of 1 is the whole frame however big it is.
-    frame.innerHTML = '<svg width="100%" height="100%"><rect x="0" y="0" width="100%" height="100%"'
-      + ` pathLength="1" stroke-dasharray="1 1" stroke-width="${OUTLINE_STROKE}"/></svg>`;
-    node.after(frame);
-    return frame;
   }
 
   /**
@@ -2058,11 +1983,6 @@ export class Player {
    * stroke to nothing in the same task, so the whole line is never painted,
    * and then lengthens it frame by frame. Only live forward playback draws:
    * jumping to a step resolves the slide instantly, the way a delay collapses.
-   *
-   * As an `outline` build the same drawing is paced the other way round: the
-   * outline is traced whole first and only then does the fill come in. A
-   * shape with a fill and no stroke has no outline of its own to trace, so it
-   * borrows one in its fill colour, which fades as the fill arrives.
    */
   private drawIn(slide: Slide, entry: TimelineEntry, duration: number): void {
     const el = slide.elements.find((candidate) => candidate.id === entry.action.target);
@@ -2109,7 +2029,7 @@ export class Player {
       const t = Math.min(1, Math.max(0, (now - started) / duration));
       if (t >= 1) finish();
       else {
-        show(t);
+        show(ease(t));
         frame = requestAnimationFrame(tick);
       }
     };
@@ -2384,10 +2304,6 @@ const ANVIL_IMPACT = 0.4;
 /** How many puffs of smoke, and how many specks, an anvil's landing throws up. */
 const SMOKE_PUFFS = 28;
 const DUST_SPECKS = 10;
-/** The part of an outline build spent on the outline; the fill takes the rest. */
-const OUTLINE_TRACE = 0.55;
-/** How thick an outline build draws a line the object has none of, in canvas px. */
-const OUTLINE_STROKE = 3;
 
 /**
  * Lay every character of some rendered text in a span of its own, in reading

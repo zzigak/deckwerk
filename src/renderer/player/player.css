@@ -75,6 +75,44 @@
   background: rgb(250 249 247);
 }
 
+/* A trace build's pen on text: a copy of the text with its letters stroked
+   and unfilled (their real outlines, in each run's colour), each word seen
+   only through a band that sweeps across it, soft behind and crisper ahead.
+   None of the box's own paint, and no list markers. */
+.build-trace-text,
+.build-trace-text * {
+  -webkit-text-fill-color: transparent !important;
+  -webkit-text-stroke-width: 2px !important;
+  background: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+}
+
+.build-trace-text li::before {
+  visibility: hidden !important;
+}
+
+.build-trace-text [data-traced] {
+  mask-image: linear-gradient(90deg, transparent 40%, #000 56%, #000 58%, transparent 60%);
+  mask-size: 250% 100%;
+  mask-repeat: no-repeat;
+  mask-position: 100% 0;
+}
+
+/* A trace build's pen strokes and accents, laid over the object. */
+.build-trace {
+  position: absolute;
+  pointer-events: none;
+}
+
+.build-trace > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
 /* A keyboard build's caret: a thin bar the height of the line it stands in,
    in the colour of the text around it. It sits between two characters and
    takes no room of its own. */
@@ -95,42 +133,6 @@
 /* A list item whose first character has not been typed yet has no marker. */
 .build-unmarked::before {
   visibility: hidden;
-}
-
-/* An outline build's first look at text: the letters as strokes alone, each
-   run in its own colour (the stroke is currentColor), with none of the box's
-   own paint. A disc bullet becomes a ring to match. */
-.build-outline,
-.build-outline * {
-  -webkit-text-fill-color: transparent !important;
-  -webkit-text-stroke-width: calc(0.5px + 0.03em) !important;
-  background: none !important;
-  box-shadow: none !important;
-  text-shadow: none !important;
-  filter: none !important;
-}
-
-.build-outline ul > li::before {
-  background:
-    radial-gradient(circle closest-side, transparent 62%, currentColor 66% 100%, transparent 100%)
-    left top / 0.3125em 0.3125em no-repeat !important;
-}
-
-/* An outline build's frame round a picture or a video, traced before it
-   fades in inside it. */
-.build-outline-frame {
-  position: absolute;
-  pointer-events: none;
-}
-
-.build-outline-frame > svg {
-  display: block;
-  overflow: visible;
-}
-
-.build-outline-frame rect {
-  fill: none;
-  stroke: currentColor;
 }
 
 .element {

@@ -542,7 +542,11 @@ export const ActionSchema = z.object({
    * line or arrow in from its start to its end. On `appear` or `disappear`,
    * `"dissolve"` fades the element in or out and `"blur"` brings it into (or
    * takes it out of) focus as it fades. On `appear`, `"pop"` grows the
-   * element in from smaller, overshoots a little and settles.
+   * element in from smaller, overshoots a little and settles, `"anvil"`
+   * drops it in from above the slide to land with a squash and a puff of dust,
+   * `"keyboard"` types text in a character at a time (anything else presses
+   * in like a key), and `"outline"` shows the element as its outline first
+   * and then fills it in.
    *
    * On `lines` (a code element only), the line steps it builds through, e.g.
    * `"1-3; 4-6; highlight:5"`: each `;`-separated step reveals its lines, or
@@ -553,7 +557,7 @@ export const ActionSchema = z.object({
    * peak and paints the object over its neighbours while it is up.
    */
   value: z.union([z.number(), z.string()]).nullable().default(null),
-  /** Milliseconds an animated build takes (`"draw"`, `"dissolve"`, `"blur"`, `"pop"`). */
+  /** Milliseconds an animated build takes (any of the animated values above). */
   duration: z.number().min(0).optional(),
   /**
    * The equation term a `terms` action or an emphasis (`pulse`, `jiggle`,

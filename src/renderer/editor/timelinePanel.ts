@@ -1,12 +1,10 @@
 import type { Slide, TimelineEntry } from '@shared/deck.js';
 import { makeId } from '@shared/geometry.js';
 import {
-  DEFAULT_BLUR_DURATION,
-  DEFAULT_POP_DURATION,
-  DEFAULT_DISSOLVE_DURATION,
-  DEFAULT_DRAW_DURATION,
   buildEffect,
+  defaultEffectDuration,
   effectDuration,
+  isBuildEffectName,
   popScales,
   expandTimeline,
   groupIntoSteps,
@@ -319,6 +317,10 @@ export class TimelinePanel {
     optionAfter('appear:dissolve', 'dissolve in', 'appear');
     optionAfter('appear:blur', 'blur in', 'appear:dissolve');
     optionAfter('appear:pop', 'pop in', 'appear:blur');
+    // Named as Keynote names them, so a Keynote author finds them.
+    optionAfter('appear:anvil', 'anvil', 'appear:pop');
+    optionAfter('appear:keyboard', 'keyboard', 'appear:anvil');
+    optionAfter('appear:outline', 'outline', 'appear:keyboard');
     // Keynote's name for it: a shape drawn in as if by a pen.
     if (targetEl?.type === 'shape') optionAfter('appear:draw', 'line draw', 'appear:blur');
     optionAfter('disappear:dissolve', 'dissolve out', 'disappear');
@@ -333,16 +335,13 @@ export class TimelinePanel {
         e.action.type = type;
         if (variant === 'paragraph') e.action.value = 'byParagraph';
         else if (isChartBuildValue(variant)) e.action.value = variant;
-        else if (variant === 'draw' || variant === 'dissolve' || variant === 'blur' || variant === 'pop') e.action.value = variant;
-        else if (['byParagraph', 'bySeries', 'byCategory', 'draw', 'dissolve', 'blur', 'pop'].includes(String(e.action.value))) {
+        else if (isBuildEffectName(variant)) e.action.value = variant;
+        else if (['byParagraph', 'bySeries', 'byCategory'].includes(String(e.action.value)) || isBuildEffectName(e.action.value)) {
           e.action.value = null;
         }
         // A time belongs to an animation; switching between two keeps the author's.
-        if (variant === 'draw' || variant === 'dissolve' || variant === 'blur' || variant === 'pop') {
-          e.action.duration ??= variant === 'draw' ? DEFAULT_DRAW_DURATION
-            : variant === 'blur' ? DEFAULT_BLUR_DURATION
-            : variant === 'pop' ? DEFAULT_POP_DURATION : DEFAULT_DISSOLVE_DURATION;
-        } else delete e.action.duration;
+        if (isBuildEffectName(variant)) e.action.duration ??= defaultEffectDuration(variant, targetEl);
+        else delete e.action.duration;
         applyEquationActionChoice(e, action.value, this.store.get().deck.themeStyle?.colors.accent);
         if (variant !== 'pop') {
           delete e.action.popFrom;
@@ -353,7 +352,7 @@ export class TimelinePanel {
 
     // How long the animation takes, beside the action that uses it.
     const durationWrap = durationField(
-      effect ? effectDuration(entry, effect) : 0,
+      effect ? effectDuration(entry, effect, slide) : 0,
       (ms) => this.mutate(entry.id, (e) => { e.action.duration = ms; }),
       { inputClass: 'delay-input build-duration', label: 'Animation time' },
     );

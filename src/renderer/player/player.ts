@@ -1256,7 +1256,7 @@ export class Player {
         // keep cumulativeDelay as-is: fire together with the previous action
       } else cumulativeDelay = entry.trigger.delay;
       const effect = buildEffect(entry, slide);
-      latestEnd = Math.max(latestEnd, cumulativeDelay + (effect ? effectDuration(entry, effect) : 0));
+      latestEnd = Math.max(latestEnd, cumulativeDelay + (effect ? effectDuration(entry, effect, slide) : 0));
 
       if (cumulativeDelay > 0) this.later(run, cumulativeDelay);
       else run();
@@ -1266,7 +1266,7 @@ export class Player {
   /** One entry, live: its action, and the animation it is authored with. */
   private runEntry(slide: Slide, entry: ExpandedEntry, state: SlideState): void {
     const effect = buildEffect(entry, slide);
-    const duration = effect ? effectDuration(entry, effect) : 0;
+    const duration = effect ? effectDuration(entry, effect, slide) : 0;
     const target = entry.action.target;
     // A dissolve out is a copy fading over the spot the element is leaving,
     // so the element itself is hidden at once and the state stays exact.
@@ -1280,6 +1280,9 @@ export class Player {
     if (effect === 'draw') this.drawIn(slide, entry, duration);
     else if (fade && entry.action.type === 'appear') this.dissolveIn(target, duration, fade === 'blur');
     else if (effect === 'pop') this.popIn(target, duration, popScales(entry));
+    else if (effect === 'anvil') this.anvilIn(slide, target, duration);
+    else if (effect === 'keyboard') this.keyboardIn(slide, target, duration);
+    else if (effect === 'outline') this.outlineIn(slide, entry, duration);
     if (equation) this.effects.push(equation());
   }
 
@@ -1331,6 +1334,258 @@ export class Player {
       { duration, fill: 'none' },
     );
     this.effects.push(() => animation.finish());
+  }
+
+  /**
+   * Drop an element in like Keynote's Anvil: it falls from above the slide,
+   * gathering speed, lands hard with a squash that springs back, and a puff
+   * of dust kicks out at its base.
+   *
+   * The fall and the squash ride `translate` and `scale`, which act in the
+   * slide's own axes outside the element's rotation, so a turned object still
+   * falls straight down and squashes against the floor. The squash is about
+   * the element's middle; a matching nudge down keeps its base on the floor.
+   * The dust is a separate layer laid just behind the element, so it billows
+   * out from under it, and removed when it has blown away: nothing of it is
+   * ever part of a resting slide.
+   */
+  private anvilIn(slide: Slide, id: string, duration: number): void {
+    const el = slide.elements.find((candidate) => candidate.id === id);
+    const node = this.nodeFor(id);
+    if (!el || !node?.animate || duration <= 0 || node.style.visibility === 'hidden') return;
+    // The element's upright bounding box, as it sits on the slide.
+    const turn = (el.rot * Math.PI) / 180;
+    const boxW = Math.abs(el.w * Math.cos(turn)) + Math.abs(el.h * Math.sin(turn));
+    const boxH = Math.abs(el.w * Math.sin(turn)) + Math.abs(el.h * Math.cos(turn));
+    const centerX = el.x + el.w / 2;
+    const floor = el.y + el.h / 2 + boxH / 2;
+    // From wholly above the slide's top edge.
+    const drop = floor + ANVIL_CLEARANCE;
+    const sink = (squash: number): string => `0 ${(boxH * (1 - squash)) / 2}px`;
+    const animation = node.animate(
+      [
+        { translate: `0 ${-drop}px`, scale: '1', easing: 'cubic-bezier(.55,0,1,.6)' },
+        { translate: '0 0', scale: '1', offset: ANVIL_IMPACT, easing: 'cubic-bezier(0,0,.4,1)' },
+        { translate: sink(0.86), scale: '1.1 0.86', offset: ANVIL_IMPACT + 0.1, easing: 'cubic-bezier(.4,0,.6,1)' },
+        { translate: sink(1.03), scale: '0.98 1.03', offset: ANVIL_IMPACT + 0.25, easing: 'cubic-bezier(.4,0,.6,1)' },
+        { translate: '0 0', scale: '1', offset: ANVIL_IMPACT + 0.4 },
+        { translate: '0 0', scale: '1' },
+      ],
+      { duration, fill: 'none' },
+    );
+    const dust = this.dustAt(node, centerX, floor, boxW, boxH, duration * ANVIL_IMPACT, duration * (1 - ANVIL_IMPACT));
+    const remove = (): void => dust.remove();
+    void animation.finished.then(remove, remove);
+    this.effects.push(() => { animation.finish(); remove(); });
+  }
+
+  /**
+   * Type text in as Keynote's Keyboard does: a character at a time, in
+   * reading order, each popping up a little as it lands. A list item's
+   * marker comes with its first character. Anything that is not text has no
+   * characters, so it presses in whole, like a key.
+   *
+   * The characters are put in spans of their own for as long as the typing
+   * lasts, then the original text goes back, so the resting slide is the
+   * markup the renderer made. A span lifts with `top` rather than a transform
+   * because a transform does nothing to an inline box, and an inline box
+   * leaves line breaking, kerning and wrapping exactly as they were.
+   */
+  private keyboardIn(slide: Slide, id: string, duration: number): void {
+    const el = slide.elements.find((candidate) => candidate.id === id);
+    const node = this.nodeFor(id);
+    if (!el || !node?.animate || duration <= 0 || node.style.visibility === 'hidden') return;
+    if (el.type !== 'text') {
+      this.keyPressIn(node, el.h, duration);
+      return;
+    }
+    const content = node.querySelector<HTMLElement>('.text-content') ?? node;
+    const { units, restore } = splitCharacters(content);
+    if (units.length === 0) {
+      restore();
+      return;
+    }
+    // Each character takes a short moment to land; the landings are spread so
+    // the last one is down when the time is up.
+    const land = Math.min(KEY_LAND_MS, duration / 2);
+    const stagger = units.length > 1 ? (duration - land) / (units.length - 1) : 0;
+    const animations: Animation[] = [];
+    units.forEach((unit, index) => {
+      const keyframes: Keyframe[] = unit.dataset.typed === 'character'
+        ? [
+          { opacity: '0', top: '0', easing: 'cubic-bezier(.2,.8,.4,1)' },
+          { opacity: '1', top: '-0.22em', offset: 0.35, easing: 'cubic-bezier(.5,0,.6,1)' },
+          { opacity: '1', top: '0' },
+        ]
+        // A formula or a picture in the line comes in whole, without the lift.
+        : [{ opacity: '0' }, { opacity: '1', offset: 0.35 }, { opacity: '1' }];
+      const animation = unit.animate?.(keyframes, { duration: land, delay: index * stagger, fill: 'backwards' });
+      if (animation) animations.push(animation);
+    });
+    // A list marker is drawn by its item's ::before, which no span can hold.
+    for (const item of content.querySelectorAll('li')) {
+      const first = units.findIndex((unit) => item.contains(unit));
+      if (first < 0) continue;
+      const animation = item.animate?.(
+        [{ opacity: '0' }, { opacity: '1' }],
+        { duration: 1, delay: first * stagger, fill: 'backwards', pseudoElement: '::before' },
+      );
+      if (animation) animations.push(animation);
+    }
+    let done = false;
+    const finish = (): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      for (const animation of animations) animation.cancel();
+      restore();
+    };
+    const timer = setTimeout(finish, duration);
+    this.effects.push(finish);
+  }
+
+  /**
+   * Bring an element in outline first, then fill, as Keynote's Outline does.
+   * Text shows its letters as strokes alone, which the filled letters then
+   * fade in over while the strokes fade away; a shape traces its outline and
+   * fills (Line Draw paced the other way round); anything else, a picture or
+   * a video, has its frame traced before it fades in inside it.
+   */
+  private outlineIn(slide: Slide, entry: TimelineEntry, duration: number): void {
+    const el = slide.elements.find((candidate) => candidate.id === entry.action.target);
+    if (el?.type === 'shape') {
+      this.drawIn(slide, entry, duration, true);
+      return;
+    }
+    const node = this.nodeFor(entry.action.target);
+    if (!el || !node?.animate || duration <= 0 || node.style.visibility === 'hidden') return;
+    const opacity = getComputedStyle(node).opacity || '1';
+    // The lines: a stroked copy of the text, or a frame round anything else,
+    // laid just over the element and gone once the fill has come in.
+    const lines = el.type === 'text' ? this.outlineCopy(node) : this.outlineFrame(node);
+    const drawn = lines.animate(
+      [
+        { opacity: '0', easing: 'ease-out' },
+        { opacity, offset: OUTLINE_TRACE * 0.6 },
+        { opacity, offset: OUTLINE_TRACE, easing: 'ease-in-out' },
+        { opacity: '0' },
+      ],
+      { duration, fill: 'forwards' },
+    );
+    const trace = lines.querySelector('rect')?.animate?.(
+      [{ strokeDashoffset: '1', easing: 'ease-in-out' }, { strokeDashoffset: '0', offset: OUTLINE_TRACE }, { strokeDashoffset: '0' }],
+      { duration, fill: 'forwards' },
+    );
+    const filling = node.animate(
+      [
+        { opacity: '0' },
+        { opacity: '0', offset: OUTLINE_TRACE - 0.1, easing: 'ease-in-out' },
+        { opacity },
+      ],
+      { duration, fill: 'none' },
+    );
+    const remove = (): void => lines.remove();
+    void drawn.finished.then(remove, remove);
+    this.effects.push(() => {
+      filling.finish();
+      drawn.cancel();
+      trace?.cancel();
+      remove();
+    });
+  }
+
+  /**
+   * A copy of a text element showing only the outlines of its letters, each
+   * run stroked in its own colour (player.css's `.build-outline`), and none of
+   * the box's own paint.
+   */
+  private outlineCopy(node: HTMLElement): HTMLElement {
+    const copy = node.cloneNode(true) as HTMLElement;
+    copy.removeAttribute('data-element-id');
+    copy.setAttribute('aria-hidden', 'true');
+    copy.classList.add('build-outline');
+    copy.style.pointerEvents = 'none';
+    node.after(copy);
+    return copy;
+  }
+
+  /** A frame laid round an element's box, in the slide's text colour, to be traced. */
+  private outlineFrame(node: HTMLElement): HTMLElement {
+    const frame = document.createElement('div');
+    frame.className = 'build-outline-frame';
+    frame.setAttribute('aria-hidden', 'true');
+    for (const property of ['left', 'top', 'width', 'height', 'transform'] as const) {
+      frame.style[property] = node.style[property];
+    }
+    frame.style.color = getComputedStyle(node).color;
+    // pathLength 1, so a dash of 1 is the whole frame however big it is.
+    frame.innerHTML = '<svg width="100%" height="100%"><rect x="0" y="0" width="100%" height="100%"'
+      + ` pathLength="1" stroke-dasharray="1 1" stroke-width="${OUTLINE_STROKE}"/></svg>`;
+    node.after(frame);
+    return frame;
+  }
+
+  /** Press an object in like a key: it springs up from a little below and settles. */
+  private keyPressIn(node: HTMLElement, height: number, duration: number): void {
+    const opacity = getComputedStyle(node).opacity || '1';
+    const lift = Math.min(16, height * 0.06);
+    const animation = node.animate(
+      [
+        { opacity: '0', scale: '0.9', translate: `0 ${lift}px`, easing: 'cubic-bezier(.2,.8,.4,1)' },
+        { opacity, scale: '1.03', translate: `0 ${-lift}px`, offset: 0.45, easing: 'cubic-bezier(.5,0,.6,1)' },
+        { opacity, scale: '1', translate: '0 0' },
+      ],
+      { duration, fill: 'none' },
+    );
+    this.effects.push(() => animation.finish());
+  }
+
+  /**
+   * A puff of dust along a landing object's base: soft clouds that start at
+   * the floor towards its two ends, billow out to either side and a little
+   * up, and fade. `delay` holds them back until the moment of impact.
+   */
+  private dustAt(
+    node: HTMLElement,
+    centerX: number,
+    floor: number,
+    width: number,
+    height: number,
+    delay: number,
+    duration: number,
+  ): HTMLElement {
+    const layer = document.createElement('div');
+    layer.className = 'build-dust';
+    layer.setAttribute('aria-hidden', 'true');
+    node.before(layer);
+    // Clouds scale with the object, within reason: a footnote raises a wisp,
+    // a full-width banner a proper cloud.
+    const size = Math.min(140, Math.max(28, Math.min(width, height) * 0.45));
+    for (let i = 0; i < DUST_PUFFS; i++) {
+      // Spread evenly along the base, alternating sides, each a little
+      // different in reach and rise so the cloud does not look stamped.
+      const side = i % 2 === 0 ? -1 : 1;
+      const along = (Math.floor(i / 2) + 0.5) / Math.ceil(DUST_PUFFS / 2);
+      const jitter = ((i * 0.618) % 1) - 0.5;
+      const startX = centerX + side * (0.3 + along * 0.7) * width * 0.5;
+      const reach = side * size * (0.6 + along * 0.8 + jitter * 0.3);
+      const rise = size * (0.25 + (1 - along) * 0.3 + jitter * 0.15);
+      const puff = document.createElement('span');
+      puff.style.left = `${startX - size / 2}px`;
+      puff.style.top = `${floor - size / 2}px`;
+      puff.style.width = `${size}px`;
+      puff.style.height = `${size}px`;
+      layer.appendChild(puff);
+      puff.animate?.(
+        [
+          { opacity: '0', transform: 'translate(0, 0) scale(0.3)', easing: 'cubic-bezier(.2,.7,.3,1)' },
+          { opacity: '0.85', offset: 0.15 },
+          { opacity: '0', transform: `translate(${reach}px, ${-rise}px) scale(${1.3 + along * 0.5})` },
+        ],
+        { duration, delay, fill: 'backwards' },
+      );
+    }
+    return layer;
   }
 
   /**
@@ -1662,8 +1917,13 @@ export class Player {
    * stroke to nothing in the same task, so the whole line is never painted,
    * and then lengthens it frame by frame. Only live forward playback draws:
    * jumping to a step resolves the slide instantly, the way a delay collapses.
+   *
+   * As an `outline` build the same drawing is paced the other way round: the
+   * outline is traced whole first and only then does the fill come in. A
+   * shape with a fill and no stroke has no outline of its own to trace, so it
+   * borrows one in its fill colour, which fades as the fill arrives.
    */
-  private drawIn(slide: Slide, entry: TimelineEntry, duration: number): void {
+  private drawIn(slide: Slide, entry: TimelineEntry, duration: number, outline = false): void {
     const el = slide.elements.find((candidate) => candidate.id === entry.action.target);
     if (!el || el.type !== 'shape') return;
     const svg = this.stage.querySelector<SVGSVGElement>(`[data-element-id="${CSS.escape(el.id)}"] svg`);
@@ -1687,6 +1947,13 @@ export class Player {
     const length = open ? 0 : (stroke as SVGGeometryElement).getTotalLength?.() ?? 0;
     if (!open && !(length > 0)) return;
     const filled = !open && el.fill !== null;
+    const borrowed = outline && filled && el.stroke === null;
+    if (borrowed) {
+      // In the shape's own units: a drawn path is scaled from its pathSize.
+      const units = el.shape === 'path' && el.pathSize ? el.pathSize.w / Math.max(1, el.w) : 1;
+      stroke.style.stroke = el.fill!;
+      stroke.style.strokeWidth = String(OUTLINE_STROKE * units);
+    }
     // A traced path's end marker sits at the path's last point, so it would be
     // there from the first frame. While it draws, the marker is lifted off and
     // a copy of the head rides the tip instead, turned along the path.
@@ -1718,15 +1985,24 @@ export class Player {
         + ` scale(${arrowHeadSize(el) / 6}) translate(-5 -3)`);
       head.style.opacity = progress > 0 ? '1' : '0';
     };
-    const show = (progress: number): void => {
+    const ease = (t: number): number => (t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2);
+    // `t` is the time gone, 0..1. A line draw colours a shape in as its
+    // outline closes; an outline build traces first and fills after.
+    const show = (t: number): void => {
+      const progress = outline ? ease(Math.min(1, t / OUTLINE_TRACE)) : ease(t);
       if (open) {
         drawOpen(progress);
         return;
       }
-      if (progress >= 1) {
+      if (t >= 1) {
         stroke.style.removeProperty('stroke-dasharray');
         stroke.style.removeProperty('stroke-dashoffset');
         stroke.style.removeProperty('fill-opacity');
+        if (borrowed) {
+          stroke.style.removeProperty('stroke');
+          stroke.style.removeProperty('stroke-width');
+          stroke.style.removeProperty('stroke-opacity');
+        }
         if (head) {
           head.remove();
           head = null;
@@ -1734,12 +2010,15 @@ export class Player {
         }
         return;
       }
+      const fill = outline
+        ? Math.max(0, (t - OUTLINE_TRACE) / (1 - OUTLINE_TRACE))
+        : Math.max(0, (progress - 0.6) / 0.4);
       stroke.style.strokeDasharray = `${length} ${length}`;
       stroke.style.strokeDashoffset = String(length * (1 - progress));
-      if (filled) stroke.style.fillOpacity = String(Math.max(0, (progress - 0.6) / 0.4));
+      if (filled) stroke.style.fillOpacity = String(fill);
+      if (borrowed) stroke.style.strokeOpacity = String(1 - fill);
       placeHead(progress);
     };
-    const ease = (t: number): number => (t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) ** 2) / 2);
 
     let done = false;
     let frame = 0;
@@ -1758,7 +2037,7 @@ export class Player {
       const t = Math.min(1, Math.max(0, (now - started) / duration));
       if (t >= 1) finish();
       else {
-        show(ease(t));
+        show(t);
         frame = requestAnimationFrame(tick);
       }
     };
@@ -2022,6 +2301,77 @@ export function matchMorphElements(
 
 /** How far out of focus a blur build starts (or ends), in canvas px. */
 const BLUR_RADIUS = 24;
+/** How far above the slide's top edge an anvil starts its fall, in canvas px. */
+const ANVIL_CLEARANCE = 40;
+/** The point in an anvil's time at which it hits the floor; the rest is landing. */
+const ANVIL_IMPACT = 0.45;
+/** How many clouds an anvil's landing kicks up. */
+const DUST_PUFFS = 10;
+/** The part of an outline build spent on the outline; the fill takes the rest. */
+const OUTLINE_TRACE = 0.55;
+/** How thick an outline build draws a line the object has none of, in canvas px. */
+const OUTLINE_STROKE = 3;
+/** How long one typed character takes to land, at most, in ms. */
+const KEY_LAND_MS = 180;
+
+/**
+ * Lay every character of some rendered text in a span of its own, in reading
+ * order, for a build that brings text in a character at a time. A formula
+ * or a picture in the text is one unit, left as it is. Spaces stay plain
+ * text: nothing is seen of them. `restore` puts the original text nodes back
+ * (and does nothing to text a re-render has already replaced).
+ *
+ * Characters are graphemes, so an accented letter or an emoji is one key.
+ */
+function splitCharacters(root: HTMLElement): { units: HTMLElement[]; restore: () => void } {
+  const units: HTMLElement[] = [];
+  const swaps: Array<{ text: Text; parts: Node[] }> = [];
+  const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+  const graphemes = (text: string): string[] => (segmenter
+    ? [...segmenter.segment(text)].map((part) => part.segment) : Array.from(text));
+  const visit = (parent: Node): void => {
+    for (const child of [...parent.childNodes]) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const text = child as Text;
+        if (!/\S/.test(text.data)) continue;
+        const parts: Node[] = [];
+        let space = '';
+        for (const grapheme of graphemes(text.data)) {
+          if (/^\s+$/.test(grapheme)) {
+            space += grapheme;
+            continue;
+          }
+          if (space) parts.push(document.createTextNode(space));
+          space = '';
+          const span = document.createElement('span');
+          span.dataset.typed = 'character';
+          span.style.position = 'relative';
+          span.textContent = grapheme;
+          parts.push(span);
+          units.push(span);
+        }
+        if (space) parts.push(document.createTextNode(space));
+        text.replaceWith(...parts);
+        swaps.push({ text, parts });
+      } else if (child instanceof HTMLElement) {
+        if (child.matches('.katex, img, video, iframe, canvas')) units.push(child);
+        else visit(child);
+      }
+    }
+  };
+  visit(root);
+  const restore = (): void => {
+    for (const { text, parts } of swaps) {
+      const first = parts[0];
+      if (!first.parentNode) continue;
+      first.parentNode.insertBefore(text, first);
+      for (const part of parts) part.parentNode?.removeChild(part);
+    }
+    swaps.length = 0;
+  };
+  return { units, restore };
+}
 
 /**
  * Replace the `<video>` nodes in a cloned subtree with a still of the frame the

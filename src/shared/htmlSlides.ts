@@ -16,6 +16,7 @@ import { applyTableColumnWidths, BULLET_STYLES, LIST_BULLET_ATTRIBUTE } from './
 import { chartFieldsFromHtml, chartToHtml } from './chartHtml.js';
 import { isChartBuildValue } from './chartBuild.js';
 import { compareDataAttrs, compareFromDataset } from './compare.js';
+import { isBuildEffectName } from './timeline.js';
 import { normalizeHtmlLineHeights, normalizeStyleLineHeight } from './lineHeight.js';
 import { layoutMaster, placeNewPlaceholders, syncSlideWithLayoutMaster, type FixedLayout } from './layoutMasters.js';
 import {
@@ -909,7 +910,7 @@ function mergedTimeline(previous: Slide, compiled: Slide, theirs = new Set<strin
  */
 function pageEffect(previous: TimelineEntry['action'], page: TimelineEntry['action']): TimelineEntry['action'] {
   const { duration: _previousDuration, popFrom: _from, popPeak: _peak, ...rest } = structuredClone(previous);
-  if (isEffectName(page.value)) {
+  if (isBuildEffectName(page.value)) {
     return {
       ...rest,
       value: page.value,
@@ -918,7 +919,7 @@ function pageEffect(previous: TimelineEntry['action'], page: TimelineEntry['acti
       ...(page.popPeak !== undefined ? { popPeak: page.popPeak } : {}),
     };
   }
-  return { ...rest, value: isEffectName(previous.value) ? null : previous.value };
+  return { ...rest, value: isBuildEffectName(previous.value) ? null : previous.value };
 }
 
 /* --- what a page was exported from ---------------------------------------- */
@@ -990,7 +991,7 @@ function buildSpec(slide: Slide, elementId: string): string {
   // An effect is part of what the page states, so a change to it is a change
   // to the object; without one the spec is what it always was, so pages
   // exported before effects existed still match.
-  if (entry && isEffectName(entry.action.value)) spec += `~${entry.action.value}/${entry.action.duration ?? ''}${popSpec(entry)}`;
+  if (entry && isBuildEffectName(entry.action.value)) spec += `~${entry.action.value}/${entry.action.duration ?? ''}${popSpec(entry)}`;
   spec += equationBuildSpec(slide, elementId);
   // A code block's line steps are stated by its page as well; said only when
   // there are some, so every other object's fingerprint is what it was.
@@ -1593,7 +1594,10 @@ export function elementFromNode(
 /**
  * `data-build="click"`, `data-build="afterPrev"`, `data-build="afterPrev+500"`.
  * `data-build-effect="dissolve"` fades the element in, `"blur"` brings it into
- * focus as it fades, `"pop"` grows it in with a slight overshoot, and on a line or arrow
+ * focus as it fades, `"pop"` grows it in with a slight overshoot, `"anvil"`
+ * drops it in from above the slide, `"keyboard"` types text in a character
+ * at a time, `"outline"` shows it as its outline before filling it in, and
+ * on a line or arrow
  * `data-build-effect="draw"` draws it in; `data-build-duration` is the time in ms.
  * A pop's sizes ride beside it: `data-build-pop-from="0.6"` (where it starts)
  * and `data-build-pop-peak="1.06"` (how far it overshoots before settling).
@@ -1601,10 +1605,6 @@ export function elementFromNode(
  * Builds have no CSS analogue, so they ride on data attributes rather than in
  * a side-channel the author has to keep in sync with the markup.
  */
-function isEffectName(value: unknown): value is 'draw' | 'dissolve' | 'blur' | 'pop' {
-  return value === 'draw' || value === 'dissolve' || value === 'blur' || value === 'pop';
-}
-
 export function buildFromNode(
   node: MeasuredNode,
   elementId: string,
@@ -1616,10 +1616,10 @@ export function buildFromNode(
   const on = (['click', 'afterPrev', 'withPrev', 'mediaEnd'] as const)
     .find((candidate) => candidate.toLowerCase() === name.trim().toLowerCase());
   if (!on) return null;
-  // `data-build-effect` draws a line or arrow in ("draw") or fades anything in
-  // ("dissolve"); its time rides beside it.
+  // `data-build-effect` names the animation (a line drawn in, a dissolve, an
+  // anvil dropping in, ...); its time rides beside it.
   const effect = node.dataset.buildEffect;
-  const animated = effect === 'draw' || effect === 'dissolve' || effect === 'blur' || effect === 'pop';
+  const animated = isBuildEffectName(effect);
   const duration = Number(node.dataset.buildDuration);
   // On a chart, `bySeries` / `byCategory` reveal it a part at a time.
   const parts = node.dataset.element === 'chart'
@@ -1724,12 +1724,12 @@ function elementToHtml(
     base ? `data-base="${escape(base)}"` : '',
     build ? `data-build="${build.trigger.on}${build.trigger.delay ? `+${build.trigger.delay}` : ''}"` : '',
     build?.trigger.ref ? `data-build-ref="${escape(build.trigger.ref)}"` : '',
-    build && isEffectName(build.action.value)
+    build && isBuildEffectName(build.action.value)
       ? `data-build-effect="${build.action.value}"` : '',
     // A chart revealed a series (or a category) at a time.
     build && isChartBuildValue(build.action.value)
       ? `data-build-effect="${build.action.value}"` : '',
-    build && isEffectName(build.action.value)
+    build && isBuildEffectName(build.action.value)
       && build.action.duration !== undefined
       ? `data-build-duration="${build.action.duration}"` : '',
     build?.action.value === 'pop' && build.action.popFrom !== undefined

@@ -34,7 +34,7 @@ afterEach(async () => {
   workDir = '';
 });
 
-const isDocsTarget = (target: DevToolsTarget) => /\/site\/docs\/index\.html(#.*)?$/.test(target.url);
+const isDocsTarget = (target: DevToolsTarget) => /\/site\/docs\/index\.html([?#].*)?$/.test(target.url);
 
 describe.skipIf(!electronBinary)('the docs window', () => {
   it('opens from the DeckWerk menu as one window titled DeckWerk Docs', async () => {
@@ -97,6 +97,19 @@ describe.skipIf(!electronBinary)('the docs window', () => {
     await docs.evaluate(`location.href = 'file:///etc/hosts'`);
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(await docs.evaluate<string>('location.href')).toBe(home);
+
+    // The docs follow the editor's appearance, reloading in place.
+    const chooseTheme = async (name: string) => {
+      await editor.click('.brand-button', 'the DeckWerk menu');
+      await editor.evaluate(`[...document.querySelectorAll('[role="menuitemradio"]')]
+        .find((item) => item.textContent === ${JSON.stringify(name)}).click()`);
+    };
+    for (const theme of ['Light', 'Dark']) {
+      await chooseTheme(theme);
+      await eventually(async () => inMain<string>(`require('electron').BrowserWindow.getAllWindows()
+        .find((win) => win.getTitle() === 'DeckWerk Docs').webContents.getURL()`),
+      `the docs did not turn ${theme}`, (url) => url.includes(`?theme=${theme.toLowerCase()}`));
+    }
 
     // The Help menu has the entry too, on the platform's shortcut.
     expect(await inMain<{ label: string; accelerator: string }>(`(() => {

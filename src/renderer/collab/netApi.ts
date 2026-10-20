@@ -289,9 +289,12 @@ export function installNetApi(options: NetApiOptions): void {
     // Persistence belongs to the server; edits reach it as transactions.
     saveDeck: async (): Promise<void> => {},
 
-    // The server serves the docs beside the client; they get a tab of their own.
+    // The server serves the docs beside the client; they get a tab of their
+    // own, in the editor's theme.
     openDocs: async (anchor?: string): Promise<void> => {
-      window.open(`/docs/${anchor ? `#${encodeURIComponent(anchor)}` : ''}`, '_blank', 'noopener');
+      const theme = document.documentElement.dataset.uiTheme;
+      const query = theme === 'dark' || theme === 'light' ? `?theme=${theme}` : '';
+      window.open(`/docs/${query}${anchor ? `#${encodeURIComponent(anchor)}` : ''}`, '_blank', 'noopener');
     },
   };
 

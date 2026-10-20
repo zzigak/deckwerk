@@ -239,6 +239,8 @@ const api = {
     ipcRenderer.invoke(IPC.rasterSave, req),
   /** The docs in their own window; `anchor` is a feature id such as `rulers`. */
   openDocs: (anchor?: string): Promise<void> => ipcRenderer.invoke(IPC.docsOpen, anchor),
+  /** Tell the docs window which theme the editor chrome is showing. */
+  setDocsTheme: (theme: 'dark' | 'light'): void => ipcRenderer.send(IPC.docsTheme, theme),
 
   /** Deck-relative asset path -> a URL this window can load. */
   assetUrl: (src: string): string =>

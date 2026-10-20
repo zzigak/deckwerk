@@ -23,6 +23,8 @@ const electron = vi.hoisted(() => ({
       contents: Map<string, Listener>;
       openHandler: ((details: { url: string }) => { action: string }) | null;
       destroyed: boolean;
+      url: string;
+      webContents: { executeJavaScript: ReturnType<typeof vi.fn> };
     };
   }>,
   openExternal: vi.fn(async () => undefined),
@@ -53,8 +55,12 @@ vi.mock('electron', () => ({
     isDestroyed = () => this.destroyed;
     on = (event: string, listener: Listener) => { this.listeners.set(event, listener); };
     once = (event: string, listener: Listener) => { this.listeners.set(event, listener); };
+    url = '';
     webContents = {
       on: (event: string, listener: Listener) => { this.contents.set(event, listener); },
+      once: (event: string, listener: Listener) => { this.contents.set(event, listener); },
+      getURL: () => this.url,
+      executeJavaScript: vi.fn(async (code: string) => (code === 'scrollY' ? 640 : undefined)),
       setWindowOpenHandler: (handler: (details: { url: string }) => { action: string }) => {
         this.openHandler = handler;
       },
@@ -66,7 +72,9 @@ vi.mock('electron', () => ({
   },
 }));
 
-const { docsNavigation, installHelpMenu, openDocs, DOCS_ACCELERATOR } = await import('../src/main/docs.js');
+const {
+  docsNavigation, installHelpMenu, openDocs, setDocsTheme, DOCS_ACCELERATOR,
+} = await import('../src/main/docs.js');
 
 let checkout = '';
 let site = '';
@@ -177,6 +185,30 @@ describe('the docs window', () => {
     expect(docsNavigation('not a url', site)).toEqual({ action: 'deny' });
     expect(docsNavigation('http://localhost:5800/', site)).toEqual({ action: 'external', url: 'http://localhost:5800/' });
     expect(docsNavigation(fileUrl('docs', 'docs.css'), site)).toEqual({ action: 'allow' });
+  });
+});
+
+describe('the docs window\'s theme', () => {
+  it('opens in the theme the editor reported, and follows it while open', async () => {
+    setDocsTheme('light');
+    openDocs('rulers');
+    const { window } = electron.created[0];
+    const index = join(site, 'docs', 'index.html');
+    expect(window.loadFile).toHaveBeenLastCalledWith(index, { query: { theme: 'light' }, hash: 'rulers' });
+
+    window.url = `${pathToFileURL(index).href}?theme=light#rulers`;
+    setDocsTheme('dark');
+    await vi.waitFor(() => expect(window.loadFile).toHaveBeenCalledTimes(2));
+    expect(window.loadFile).toHaveBeenLastCalledWith(index, { query: { theme: 'dark' }, hash: 'rulers' });
+    // Back where the reader was once the page is in again.
+    window.contents.get('did-finish-load')!();
+    expect(window.webContents.executeJavaScript).toHaveBeenLastCalledWith('scrollTo(0, 640)');
+
+    // The same theme again, or nonsense, leaves the page alone.
+    setDocsTheme('dark');
+    setDocsTheme('sepia');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(window.loadFile).toHaveBeenCalledTimes(2);
   });
 });
 

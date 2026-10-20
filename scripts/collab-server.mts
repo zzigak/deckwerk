@@ -91,6 +91,7 @@ const localAgents = localAgentsEnabled ? new LocalAgentRegistry({ name: agentNam
 const server = await startCollabServer({
   rootDir: resolve(rootDir),
   clientDir,
+  siteDir: resolve(import.meta.dirname, '..', 'site'),
   port,
   host,
   localAgents,

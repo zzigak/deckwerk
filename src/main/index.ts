@@ -48,7 +48,7 @@ import type {
   VideoPosterResult,
 } from '@shared/ipc.js';
 import { installAssetProtocol, registerAssetScheme } from './assetProtocol.js';
-import { installHelpMenu, openDocs } from './docs.js';
+import { docsSiteDir, installHelpMenu, openDocs } from './docs.js';
 import {
   createDeck,
   deckFolderPath,
@@ -1374,6 +1374,7 @@ function registerHandlers(): void {
       hostedDeckId: basename(s.dir),
       agentMode,
       clientDir,
+      siteDir: docsSiteDir() ?? undefined,
       onSessionEnd,
       localAgents,
     };

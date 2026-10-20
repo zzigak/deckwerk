@@ -35,6 +35,7 @@ export default defineConfig({
       '/ws': { target: 'ws://localhost:5800', ws: true },
       '/decks': 'http://localhost:5800',
       '/api': 'http://localhost:5800',
+      '/docs': 'http://localhost:5800',
     },
   },
 });

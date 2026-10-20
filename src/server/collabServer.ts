@@ -7,7 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { networkInterfaces, tmpdir } from 'node:os';
-import { basename, dirname, extname, join, normalize, resolve } from 'node:path';
+import { basename, dirname, extname, join, normalize, posix, resolve } from 'node:path';
 import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -283,6 +283,12 @@ export interface CollabServerOptions {
   rootDir: string;
   /** Directory holding the built browser client; may be absent in dev (vite proxy). */
   clientDir?: string;
+  /**
+   * The website folder holding the docs (site/ in the checkout, Resources/site
+   * in the packaged app). Served at /docs/ so the browser editor's DeckWerk
+   * menu can open them; absent, /docs/ is simply not found.
+   */
+  siteDir?: string;
   port?: number;
   host?: string;
   /**
@@ -354,6 +360,7 @@ export interface RunningCollabServer {
 export async function startCollabServer(options: CollabServerOptions): Promise<RunningCollabServer> {
   const rootDir = resolve(options.rootDir);
   const clientDir = options.clientDir;
+  const siteDir = options.siteDir;
   const host = options.host ?? '0.0.0.0';
   const hostedDeckId = options.hostedDeckId;
   const agentMode = Boolean(options.agentMode);
@@ -3549,6 +3556,23 @@ export async function startCollabServer(options: CollabServerOptions): Promise<R
       const room = await getRoom(deckParam);
       response.writeHead(200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'no-store' });
       response.end(room.session.themeCss);
+      return;
+    }
+
+    // The docs page, and the one file it borrows from the rest of the site:
+    // its icon, which it asks for as ../assets/icon.svg.
+    // posix: URL paths, whatever the host's separator; a backslash in one is
+    // a path escape on Windows and never a docs file.
+    const sitePath = posix.normalize(path);
+    if (siteDir && request.method === 'GET' && !sitePath.includes('\\')
+      && (sitePath === '/docs' || sitePath.startsWith('/docs/') || sitePath === '/assets/icon.svg')) {
+      if (sitePath === '/docs') {
+        response.writeHead(301, { location: `/docs/${url.search}` });
+        response.end();
+        return;
+      }
+      const file = join(siteDir, sitePath.endsWith('/') ? `${sitePath}index.html` : sitePath);
+      await serveFileWithRanges(request, response, file, [], { revalidate: true });
       return;
     }
 

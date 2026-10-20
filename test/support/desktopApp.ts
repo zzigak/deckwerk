@@ -72,7 +72,8 @@ export function desktopBuildDir(): Promise<string> {
 /**
  * Make `appDir` an installable app: the shared `out/`, the checkout's
  * `node_modules`, the shared collaboration client under `dist/collab` (the
- * hosted session serves it from there), and a package.json naming the entry.
+ * hosted session serves it from there), the checkout's `site/` (the docs),
+ * and a package.json naming the entry.
  * Tests keep their own app directory so anything they install beside it — an
  * importer stub, a dialog script — stays theirs.
  */
@@ -82,6 +83,8 @@ export async function materializeDesktopApp(appDir: string, name: string): Promi
   await symlink(join(buildDir, 'out'), join(appDir, 'out'), 'dir');
   await symlink(join(process.cwd(), 'node_modules'), join(appDir, 'node_modules'), 'dir');
   await symlink(clientDir, join(appDir, 'dist', 'collab'), 'dir');
+  // Help opens the docs from the checkout's site/, as in development.
+  await symlink(join(process.cwd(), 'site'), join(appDir, 'site'), 'dir');
   await writeFile(join(appDir, 'package.json'), JSON.stringify({
     name,
     private: true,

@@ -9,9 +9,11 @@ import { DEFAULT_ANVIL_DURATION, buildEffect, effectDuration } from '../src/shar
 import { installCanvasDomShims } from './support/canvasHarness.js';
 
 /**
- * Anvil: an object drops in from above the slide, lands hard with a squash
- * and kicks up a puff of dust, as Keynote's Anvil does. The dust is only ever
- * there while the build plays.
+ * Anvil: an object drops straight down from above the slide, accelerating,
+ * and stops dead in its place, as Keynote's Anvil does; at that moment a
+ * burst of dust spreads out along its bottom edge and fades. The object
+ * itself never moves after it lands, and the dust is only ever there while
+ * the build plays.
  */
 
 const slide = { id: 's', elements: [], timeline: [] } as unknown as Slide;
@@ -80,21 +82,24 @@ describe('dropping an anvil while presenting', () => {
     return { player: new Player({ deck, container: host, resolveSrc: (src) => src }), host };
   }
 
-  it('falls from wholly above the slide, lands with a squash and settles where it belongs', () => {
+  it('falls straight down from wholly above the slide, faster and faster, and stops dead', () => {
     const { player, host } = present(deckWith({ duration: 900 }));
     player.next();
     const fall = animations.find((animation) => (animation.target as HTMLElement).dataset.elementId === 'title')!;
     expect(fall.options.duration).toBe(900);
-    const start = Number(/0 (-?[\d.]+)px/.exec(String(fall.keyframes[0].translate))![1]);
+    const start = /^0 (-?[\d.]+)px$/.exec(String(fall.keyframes[0].translate));
     // The element's bottom edge is at 400; it starts above the top edge.
-    expect(start).toBeLessThan(-400);
-    expect(fall.keyframes.some((frame) => /^1\.\d+ 0\.\d+$/.test(String(frame.scale)))).toBe(true);
-    const last = fall.keyframes[fall.keyframes.length - 1];
-    expect([last.translate, last.scale]).toEqual(['0 0', '1']);
+    expect(Number(start![1])).toBeLessThan(-400);
+    // An ease-in: it leaves slowly and arrives at full speed.
+    expect(fall.keyframes[0].easing).toMatch(/^cubic-bezier\(\.32,\s*0,\s*\.67,\s*0\)$/);
+    // Once down, nothing about it moves: no squash, no bounce.
+    const landed = fall.keyframes.slice(1);
+    expect(landed.every((frame) => frame.translate === '0 0')).toBe(true);
+    expect(fall.keyframes.some((frame) => 'scale' in frame || 'transform' in frame)).toBe(false);
     expect(host.querySelector('.build-dust')).not.toBeNull();
   });
 
-  it('kicks up its dust at the moment of impact, along the base', () => {
+  it('bursts its dust out at the moment of impact, along the bottom edge, and fades it', () => {
     const { player, host } = present(deckWith({ duration: 1000 }));
     player.next();
     const puffs = [...host.querySelectorAll<HTMLElement>('.build-dust > span')];
@@ -104,8 +109,15 @@ describe('dropping an anvil while presenting', () => {
       expect(top).toBeCloseTo(400);
     }
     const clouds = animations.filter((animation) => puffs.includes(animation.target as HTMLElement));
-    expect(clouds).toHaveLength(puffs.length);
+    expect(clouds.length).toBeGreaterThanOrEqual(puffs.length);
+    // Held back until the object lands, unseen until then, and gone at the end.
     for (const cloud of clouds) expect(cloud.options.delay).toBeGreaterThan(300);
+    const fades = clouds.filter((cloud) => cloud.keyframes.some((frame) => 'opacity' in frame));
+    expect(fades).toHaveLength(puffs.length);
+    for (const fade of fades) {
+      expect(fade.keyframes[0].opacity).toBe('0');
+      expect(fade.keyframes.at(-1)!.opacity).toBe('0');
+    }
   });
 
   it('lands and clears its dust at once when the talk moves on', () => {

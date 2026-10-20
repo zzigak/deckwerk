@@ -1386,15 +1386,14 @@ export class Player {
   }
 
   /**
-   * Drop an element in like Keynote's Anvil: it falls from above the slide,
-   * gathering speed, lands hard with a squash that springs back, and a puff
-   * of dust kicks out at its base.
+   * Drop an element in like Keynote's Anvil: it falls straight down from
+   * above the slide, gathering speed as a weight does, and stops dead in its
+   * place. At that moment a cloud of dust bursts out along its bottom edge
+   * and fades; the object itself does not move again.
    *
-   * The fall and the squash ride `translate` and `scale`, which act in the
-   * slide's own axes outside the element's rotation, so a turned object still
-   * falls straight down and squashes against the floor. The squash is about
-   * the element's middle; a matching nudge down keeps its base on the floor.
-   * The dust is a separate layer laid just behind the element, so it billows
+   * The fall rides `translate`, which acts in the slide's own axes outside
+   * the element's rotation, so a turned object still falls straight down.
+   * The dust is a separate layer laid just behind the element, so it bursts
    * out from under it, and removed when it has blown away: nothing of it is
    * ever part of a resting slide.
    */
@@ -1406,23 +1405,26 @@ export class Player {
     const turn = (el.rot * Math.PI) / 180;
     const boxW = Math.abs(el.w * Math.cos(turn)) + Math.abs(el.h * Math.sin(turn));
     const boxH = Math.abs(el.w * Math.sin(turn)) + Math.abs(el.h * Math.cos(turn));
-    const centerX = el.x + el.w / 2;
     const floor = el.y + el.h / 2 + boxH / 2;
-    // From wholly above the slide's top edge.
+    // From wholly above the slide's top edge, accelerating all the way down
+    // (an ease-in cubic: fastest at the instant it lands), then still.
     const drop = floor + ANVIL_CLEARANCE;
-    const sink = (squash: number): string => `0 ${(boxH * (1 - squash)) / 2}px`;
+    // The dust comes out from under what is seen: a title's words, not the
+    // whole width of the box they sit at the top of.
+    const ground = (el.type === 'text' && !el.rot ? this.inkedExtent(node, el) : null)
+      ?? { left: el.x + el.w / 2 - boxW / 2, right: el.x + el.w / 2 + boxW / 2, bottom: floor };
     const animation = node.animate(
       [
-        { translate: `0 ${-drop}px`, scale: '1', easing: 'cubic-bezier(.55,0,1,.6)' },
-        { translate: '0 0', scale: '1', offset: ANVIL_IMPACT, easing: 'cubic-bezier(0,0,.4,1)' },
-        { translate: sink(0.86), scale: '1.1 0.86', offset: ANVIL_IMPACT + 0.1, easing: 'cubic-bezier(.4,0,.6,1)' },
-        { translate: sink(1.03), scale: '0.98 1.03', offset: ANVIL_IMPACT + 0.25, easing: 'cubic-bezier(.4,0,.6,1)' },
-        { translate: '0 0', scale: '1', offset: ANVIL_IMPACT + 0.4 },
-        { translate: '0 0', scale: '1' },
+        { translate: `0 ${-drop}px`, easing: 'cubic-bezier(.32,0,.67,0)' },
+        { translate: '0 0', offset: ANVIL_IMPACT },
+        { translate: '0 0' },
       ],
       { duration, fill: 'none' },
     );
-    const dust = this.dustAt(node, centerX, floor, boxW, boxH, duration * ANVIL_IMPACT, duration * (1 - ANVIL_IMPACT));
+    const dust = this.dustAt(
+      node, (ground.left + ground.right) / 2, ground.bottom, ground.right - ground.left, boxH,
+      duration * ANVIL_IMPACT, duration * (1 - ANVIL_IMPACT),
+    );
     const remove = (): void => dust.remove();
     void animation.finished.then(remove, remove);
     this.effects.push(() => { animation.finish(); remove(); });
@@ -1590,9 +1592,42 @@ export class Player {
   }
 
   /**
-   * A puff of dust along a landing object's base: soft clouds that start at
-   * the floor towards its two ends, billow out to either side and a little
-   * up, and fade. `delay` holds them back until the moment of impact.
+   * Where an upright text element's words sit, in slide pixels: their left
+   * and right ends and the bottom of the last line. Null when nothing has
+   * been laid out to measure.
+   */
+  private inkedExtent(node: HTMLElement, el: SlideElement): { left: number; right: number; bottom: number } | null {
+    // The union of the text's own boxes: a paragraph's box is as wide as
+    // the text box whatever its words are.
+    const content = node.querySelector('.text-content') ?? node;
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const ink = { left: Infinity, right: -Infinity, bottom: -Infinity };
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      if (!/\S/.test(text.textContent ?? '')) continue;
+      range.selectNodeContents(text);
+      const rect = range.getBoundingClientRect?.();
+      if (!rect || !(rect.width > 0)) continue;
+      ink.left = Math.min(ink.left, rect.left);
+      ink.right = Math.max(ink.right, rect.right);
+      ink.bottom = Math.max(ink.bottom, rect.bottom);
+    }
+    const box = node.getBoundingClientRect();
+    if (!(ink.right > ink.left) || !(box.width > 0)) return null;
+    // The stage is scaled to the window; the box's own width gives the factor.
+    const scale = box.width / el.w;
+    return {
+      left: el.x + (ink.left - box.left) / scale,
+      right: el.x + (ink.right - box.left) / scale,
+      bottom: Math.min(el.y + el.h, el.y + (ink.bottom - box.top) / scale),
+    };
+  }
+
+  /**
+   * A burst of dust along a landing object's bottom edge: soft clouds that
+   * start under it, shoot out to either side along the floor, rising only a
+   * little, slow as they spread and fade. `delay` holds them back until the
+   * moment of impact.
    */
   private dustAt(
     node: HTMLElement,
@@ -1609,28 +1644,35 @@ export class Player {
     node.before(layer);
     // Clouds scale with the object, within reason: a footnote raises a wisp,
     // a full-width banner a proper cloud.
-    const size = Math.min(140, Math.max(28, Math.min(width, height) * 0.45));
+    const size = Math.min(120, Math.max(24, Math.min(width, height) * 0.35));
     for (let i = 0; i < DUST_PUFFS; i++) {
-      // Spread evenly along the base, alternating sides, each a little
-      // different in reach and rise so the cloud does not look stamped.
+      // Spread evenly along the edge, alternating sides, each a little
+      // different in reach and rise so the cloud does not look stamped. The
+      // ones that start further out are thrown further, well past the ends.
       const side = i % 2 === 0 ? -1 : 1;
       const along = (Math.floor(i / 2) + 0.5) / Math.ceil(DUST_PUFFS / 2);
       const jitter = ((i * 0.618) % 1) - 0.5;
-      const startX = centerX + side * (0.3 + along * 0.7) * width * 0.5;
-      const reach = side * size * (0.6 + along * 0.8 + jitter * 0.3);
-      const rise = size * (0.25 + (1 - along) * 0.3 + jitter * 0.15);
+      const startX = centerX + side * along * width * 0.45;
+      const reach = side * ((1 - along) * width * 0.45 + size * (0.6 + along * 1.6 + jitter * 0.4));
+      const rise = size * (0.1 + along * 0.3 + jitter * 0.1);
+      // Wider than tall: dust hugs the floor.
       const puff = document.createElement('span');
-      puff.style.left = `${startX - size / 2}px`;
+      puff.style.left = `${startX - size * 0.8}px`;
       puff.style.top = `${floor - size / 2}px`;
-      puff.style.width = `${size}px`;
+      puff.style.width = `${size * 1.6}px`;
       puff.style.height = `${size}px`;
       layer.appendChild(puff);
+      // It bursts out fast and slows as it spreads, while it thins out more
+      // evenly; nothing of it shows before the impact.
       puff.animate?.(
         [
-          { opacity: '0', transform: 'translate(0, 0) scale(0.3)', easing: 'cubic-bezier(.2,.7,.3,1)' },
-          { opacity: '0.85', offset: 0.15 },
-          { opacity: '0', transform: `translate(${reach}px, ${-rise}px) scale(${1.3 + along * 0.5})` },
+          { transform: 'translate(0, 0) scale(0.5)', easing: 'cubic-bezier(.05,.8,.25,1)' },
+          { transform: `translate(${reach}px, ${-rise}px) scale(${1.5 + along * 0.7})` },
         ],
+        { duration, delay, fill: 'backwards' },
+      );
+      puff.animate?.(
+        [{ opacity: '0' }, { opacity: '0.9', offset: 0.03 }, { opacity: '0.6', offset: 0.45 }, { opacity: '0' }],
         { duration, delay, fill: 'backwards' },
       );
     }
@@ -2356,10 +2398,10 @@ export function matchMorphElements(
 const BLUR_RADIUS = 24;
 /** How far above the slide's top edge an anvil starts its fall, in canvas px. */
 const ANVIL_CLEARANCE = 40;
-/** The point in an anvil's time at which it hits the floor; the rest is landing. */
+/** The point in an anvil's time at which it hits the floor; the rest is its dust. */
 const ANVIL_IMPACT = 0.45;
 /** How many clouds an anvil's landing kicks up. */
-const DUST_PUFFS = 10;
+const DUST_PUFFS = 14;
 /** The part of an outline build spent on the outline; the fill takes the rest. */
 const OUTLINE_TRACE = 0.55;
 /** How thick an outline build draws a line the object has none of, in canvas px. */

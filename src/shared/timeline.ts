@@ -53,7 +53,7 @@ export const DEFAULT_DISSOLVE_DURATION = 1000;
 export const DEFAULT_BLUR_DURATION = 1000;
 /** How long a pop takes when its entry does not say. */
 export const DEFAULT_POP_DURATION = 500;
-/** How long an anvil takes to drop, land and settle when its entry does not say. */
+/** How long an anvil takes to drop and its dust to clear when its entry does not say. */
 export const DEFAULT_ANVIL_DURATION = 1000;
 /** How long text takes to type in by keyboard when its entry does not say. */
 export const DEFAULT_KEYBOARD_DURATION = 1500;
@@ -78,9 +78,10 @@ export function popScales(entry: TimelineEntry): { from: number; peak: number } 
  * any element in or out; `blur` fades it in out of a blur (or out into one);
  * `draw` draws a line or arrow in from its start. The rest are appear only:
  * `pop` grows the element in from smaller, overshoots a little and settles;
- * `anvil` drops it in from above the slide to land hard, squashing a little
- * and kicking up dust; `keyboard` types text in a character at a time, each
- * popping up a little as it lands (anything else presses in like a key);
+ * `anvil` drops it straight down from above the slide to stop dead in its
+ * place, with a burst of dust at its bottom edge; `keyboard` types text in
+ * a character at a time, each popping up a little as it lands (anything
+ * else presses in like a key);
  * `outline` shows the element as its outline first and then fills it in.
  */
 export const BUILD_EFFECTS = ['draw', 'dissolve', 'blur', 'pop', 'anvil', 'keyboard', 'outline'] as const;

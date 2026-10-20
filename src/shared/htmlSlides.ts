@@ -15,7 +15,7 @@ import { CODE_AUTHORING_CSS } from './codeBlocks.js';
 import { applyTableColumnWidths, BULLET_STYLES, LIST_BULLET_ATTRIBUTE } from './paragraphs.js';
 import { chartFieldsFromHtml, chartToHtml } from './chartHtml.js';
 import { isChartBuildValue } from './chartBuild.js';
-import { compareDataAttrs, compareFromDataset } from './compare.js';
+import { compareDataAttrs, compareFromDataset, syncLengthFromDataset } from './compare.js';
 import { isBuildEffectName } from './timeline.js';
 import { bakeEndpointFlips, canonicalOrientation, elementTransform, orientationFromMatrix, sameOrientation } from './flip.js';
 import { normalizeHtmlLineHeights, normalizeStyleLineHeight } from './lineHeight.js';
@@ -1435,6 +1435,7 @@ function elementFromMeasured(
       end,
       poster: node.dataset.poster ?? null,
       ...(node.dataset.syncGroup ? { syncGroup: node.dataset.syncGroup } : {}),
+      ...syncLengthFromDataset(node.dataset),
     };
   }
 
@@ -1469,6 +1470,7 @@ function elementFromMeasured(
       poster: node.attrs.poster ?? null,
       sourceBox: cropFrom(node.dataset.crop),
       ...(node.dataset.syncGroup ? { syncGroup: node.dataset.syncGroup } : {}),
+      ...syncLengthFromDataset(node.dataset),
     };
   }
 
@@ -1848,7 +1850,8 @@ function elementToHtml(
       const flags = `${element.loop ? ' loop' : ''}${element.muted ? ' muted' : ''}`
         + `${element.autoplay ? ' autoplay' : ''}${element.controls ? ' controls' : ''}`;
       const trim = ` data-trim="${element.start},${element.end ?? ''}"`
-        + (element.syncGroup ? ` data-sync-group="${escape(element.syncGroup)}"` : '');
+        + (element.syncGroup ? ` data-sync-group="${escape(element.syncGroup)}"` : '')
+        + (element.syncLength ? ` data-sync-length="${element.syncLength}"` : '');
       if (element.sourceBox) {
         return `  <div ${attrs} data-element="video"`
           + ` data-src="${escape(element.src)}" data-fit="${element.fit}"${trim}`

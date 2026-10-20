@@ -18,6 +18,9 @@ import { EMPHASIS_TYPES, isEmphasisType, isTermLabel, type EmphasisType } from '
  *   data-pulse-term="2"             the term to pulse (absent: the whole object)
  *   data-pulse-scale="1.6"          how big at the peak
  *   data-pulse-duration="800"       in ms
+ *   data-pulse-lift="true"          also cast a drop shadow and rise over the
+ *                                   neighbours while it is up (whole objects;
+ *                                   a term pulse keeps it but does not lift)
  *
  *   data-jiggle="click"             wobble the object, or one term, side to side
  *   data-jiggle-term, data-jiggle-duration
@@ -92,7 +95,7 @@ export function equationBuildsFromNode(
       action: {
         type,
         target: elementId,
-        value: null,
+        value: lift ? 'lift' : null,
         ...(term && isTermLabel(term) ? { term } : {}),
         ...(scale !== undefined ? { scale } : {}),
         ...(duration !== undefined ? { duration } : {}),

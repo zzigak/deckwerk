@@ -109,6 +109,9 @@ describe.skipIf(!electronBinary)('the docs window', () => {
       await eventually(async () => inMain<string>(`require('electron').BrowserWindow.getAllWindows()
         .find((win) => win.getTitle() === 'DeckWerk Docs').webContents.getURL()`),
       `the docs did not turn ${theme}`, (url) => url.includes(`?theme=${theme.toLowerCase()}`));
+      // The page itself takes ?theme= before its first paint.
+      await eventually(async () => docs.evaluate<string | undefined>('document.documentElement.dataset.theme'),
+        `the docs page is not ${theme}`, (value) => value === theme.toLowerCase());
     }
 
     // The Help menu has the entry too, on the platform's shortcut.

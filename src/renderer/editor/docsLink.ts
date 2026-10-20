@@ -5,7 +5,7 @@
  * `rulers` or `animations`.
  */
 export function openDocs(anchor?: string): void {
-  void (window.api as Partial<Window['api']>).openDocs?.(anchor);
+  void (window.api as Partial<Window['api']> | undefined)?.openDocs?.(anchor);
 }
 
 /**
@@ -84,4 +84,20 @@ export function docsLinkButton(anchor: string, topic: string): HTMLButtonElement
   link.setAttribute('aria-label', `Open the DeckWerk docs on ${topic.toLowerCase()}`);
   link.addEventListener('click', () => openDocs(anchor));
   return link;
+}
+
+/**
+ * "DeckWerk Docs" as a dialog's own button (About, Settings). `before` runs
+ * first, typically the dialog's dismiss, so the docs do not open behind it.
+ */
+export function docsDialogButton(before?: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'DeckWerk Docs';
+  button.setAttribute('aria-keyshortcuts', docsShortcut().keys);
+  button.addEventListener('click', () => {
+    before?.();
+    openDocs();
+  });
+  return button;
 }

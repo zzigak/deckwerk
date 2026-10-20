@@ -198,11 +198,9 @@ export function openDocs(anchor?: unknown): BrowserWindow | null {
 export const DOCS_ACCELERATOR = process.platform === 'darwin' ? 'Command+?' : 'F1';
 
 /**
- * Electron's default menu bar with the docs as its Help menu. The default's
- * own Help entries point at electronjs.org, which is no help to a DeckWerk
- * user; every other menu is the same role-built menu Electron would install.
+ * The Help menu: the docs, on the platform's Help shortcut. Exported on its
+ * own so a custom menu bar can end with it.
  */
-/** The Help menu: DeckWerk Docs, in place of Electron's links to its own site. */
 export function docsHelpMenu(): MenuItemConstructorOptions {
   return {
     role: 'help',
@@ -214,14 +212,18 @@ export function docsHelpMenu(): MenuItemConstructorOptions {
   };
 }
 
+/**
+ * Electron's default menu bar with the docs as its Help menu. The default's
+ * own Help entries point at electronjs.org, which is no help to a DeckWerk
+ * user; every other menu is the same role-built menu Electron would install.
+ */
 export function installHelpMenu(): void {
-  const help = docsHelpMenu();
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as const] : []),
     { role: 'fileMenu' },
     { role: 'editMenu' },
     { role: 'viewMenu' },
     { role: 'windowMenu' },
-    help,
+    docsHelpMenu(),
   ]));
 }

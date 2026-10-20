@@ -50,7 +50,7 @@ describe('shared editor controls', () => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.getAttribute('aria-labelledby')).toBe('deckwerk-about-title');
     expect(dialog.textContent).toContain('Modern cross-platform slide editor by Vincent Sitzmann');
-    dialog.querySelector<HTMLButtonElement>('button')!.click();
+    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === 'Close')!.click();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 

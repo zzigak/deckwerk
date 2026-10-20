@@ -1,7 +1,7 @@
 import { appearanceMenuSection } from '../uiTheme.js';
 import { createToolbarPicker } from './exportPicker.js';
 import { settingsShortcut, showSettingsDialog } from './settingsDialog.js';
-import { openDocs } from './docsLink.js';
+import { docsDialogButton, openDocs } from './docsLink.js';
 
 const ABOUT_DIALOG_ID = 'deckwerk-about';
 
@@ -65,7 +65,7 @@ export function showAboutDialog(): void {
   close.type = 'button';
   close.className = 'primary';
   close.textContent = 'Close';
-  actions.appendChild(close);
+  actions.append(docsDialogButton(() => dismiss()), close);
 
   let finished = false;
   const dismiss = (): void => {

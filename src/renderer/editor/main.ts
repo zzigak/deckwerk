@@ -4,6 +4,7 @@ import './editor.css';
 import '../collab/collab.css';
 import '../lightTheme.css';
 import { applyUiTheme } from '../uiTheme.js';
+import { applyUiPreferences } from '../uiPreferences.js';
 import { applyAgentOperations, applyAgentTransaction, type AgentOperation } from '@shared/agent.js';
 import type { Deck, SlideElement } from '@shared/deck.js';
 import { emptyDeck } from '@shared/deck.js';
@@ -70,6 +71,7 @@ import { setSlideColorSource } from './colorPicker.js';
 import { slideColors } from '@shared/slideColors.js';
 
 applyUiTheme();
+applyUiPreferences();
 
 /**
  * Editor shell: wires the panels to one store, owns the toolbar, the keyboard

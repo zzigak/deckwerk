@@ -4,6 +4,7 @@ import '../editor/editor.css';
 import './collab.css';
 import '../lightTheme.css';
 import { applyUiTheme } from '../uiTheme.js';
+import { applyUiPreferences } from '../uiPreferences.js';
 import { emptyDeck } from '@shared/deck.js';
 import { setIdSuffix } from '@shared/geometry.js';
 import { CANVAS_NOTICE_EVENT, EditorCanvas } from '../editor/canvas.js';
@@ -71,6 +72,7 @@ import { setSlideColorSource } from '../editor/colorPicker.js';
 import { slideColors } from '@shared/slideColors.js';
 
 applyUiTheme();
+applyUiPreferences();
 
 /**
  * Browser collaboration shell: the same canvas, rail, inspector, theme

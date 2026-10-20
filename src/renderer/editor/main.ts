@@ -58,6 +58,7 @@ import { SlideRail } from './slideRail.js';
 import { installWindowApiPosterProvider } from '../player/previewPosterProvider.js';
 import { EditorStore } from './store.js';
 import { statusBarText } from './statusBar.js';
+import { BuildPreview } from './buildPreview.js';
 import { TimelinePanel } from './timelinePanel.js';
 import { WelcomeScreen } from './welcomeScreen.js';
 import { CollabBridge } from '../collab/collabBridge.js';
@@ -169,7 +170,7 @@ window.addEventListener('keydown', (event) => {
   if (!event.repeat) toggleRulers();
 }, true);
 const inspector = new Inspector(el('inspector'), store);
-new TimelinePanel(el('timeline'), store);
+new TimelinePanel(el('timeline'), store, new BuildPreview(canvas, store));
 new HistoryPanel(el('history'), store);
 const mediaPanel = new MediaPanel(el('media'), store, {
   setStatusMessage,

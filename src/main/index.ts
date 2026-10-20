@@ -48,7 +48,7 @@ import type {
   VideoPosterResult,
 } from '@shared/ipc.js';
 import { installAssetProtocol, registerAssetScheme } from './assetProtocol.js';
-import { docsSiteDir, installHelpMenu, openDocs } from './docs.js';
+import { docsSiteDir, installHelpMenu, openDocs, setDocsTheme } from './docs.js';
 import {
   createDeck,
   deckFolderPath,
@@ -1165,6 +1165,7 @@ function registerHandlers(): void {
   ipcMain.handle(IPC.docsOpen, (_event, anchor?: string) => {
     openDocs(anchor);
   });
+  ipcMain.on(IPC.docsTheme, (_event, theme: unknown) => setDocsTheme(theme));
 
   /**
    * Pick a presentation file, pick where the converted deck goes, run the

@@ -86,7 +86,7 @@ function follow(decision: DocsNavigation): void {
  * A plain document window: no preload, no Node, sandboxed. The page is ours,
  * but it is still a web page, and it needs nothing from the main process.
  */
-export function createDocsWindow(siteDir: string, anchor = ''): BrowserWindow {
+export function createDocsWindow(siteDir: string, anchor = '', theme: DocsTheme | null = null): BrowserWindow {
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -119,11 +119,49 @@ export function createDocsWindow(siteDir: string, anchor = ''): BrowserWindow {
     return { action: 'deny' };
   });
   win.once('ready-to-show', () => { if (!HEADLESS_TEST) win.show(); });
-  void win.loadFile(join(siteDir, 'docs', 'index.html'), anchor ? { hash: anchor } : {});
+  loadDocs(win, siteDir, anchor, theme);
   return win;
 }
 
+/** The editor chrome's resolved appearance, which the docs page takes as ?theme=. */
+export type DocsTheme = 'dark' | 'light';
+
+/** docs/index.html in the app's theme, at a feature when there is an anchor. */
+function loadDocs(win: BrowserWindow, siteDir: string, hash: string, theme: DocsTheme | null): void {
+  void win.loadFile(join(siteDir, 'docs', 'index.html'), {
+    ...(theme ? { query: { theme } } : {}),
+    ...(hash ? { hash } : {}),
+  });
+}
+
 let docsWindow: { win: BrowserWindow; siteDir: string } | null = null;
+/** Null until an editor window has said which theme it shows. */
+let docsTheme: DocsTheme | null = null;
+
+/**
+ * The app's theme changed (or an editor window just opened and said which it
+ * is). An open docs window is reloaded in it, at the place the reader was.
+ */
+export function setDocsTheme(theme: unknown): void {
+  if ((theme !== 'dark' && theme !== 'light') || theme === docsTheme) return;
+  docsTheme = theme;
+  if (!docsWindow || docsWindow.win.isDestroyed()) return;
+  const { win, siteDir } = docsWindow;
+  const contents = win.webContents;
+  let hash = '';
+  try {
+    hash = docsAnchor(new URL(contents.getURL()).hash.slice(1));
+  } catch {
+    // Not loaded yet: the top of the page.
+  }
+  void contents.executeJavaScript('scrollY').catch(() => 0).then((y: unknown) => {
+    if (win.isDestroyed()) return;
+    contents.once('did-finish-load', () => {
+      void contents.executeJavaScript(`scrollTo(0, ${Number(y) || 0})`).catch(() => {});
+    });
+    loadDocs(win, siteDir, hash, theme);
+  });
+}
 
 /**
  * Open the docs, or bring the open docs window forward. An anchor scrolls to
@@ -135,7 +173,7 @@ export function openDocs(anchor?: unknown): BrowserWindow | null {
   if (docsWindow && !docsWindow.win.isDestroyed()) {
     const { win, siteDir } = docsWindow;
     // Same page, new fragment: the page scrolls rather than reloading.
-    if (hash) void win.loadFile(join(siteDir, 'docs', 'index.html'), { hash });
+    if (hash) loadDocs(win, siteDir, hash, docsTheme);
     if (win.isMinimized()) win.restore();
     if (!HEADLESS_TEST) win.show();
     win.focus();
@@ -144,10 +182,11 @@ export function openDocs(anchor?: unknown): BrowserWindow | null {
   const siteDir = docsSiteDir();
   if (!siteDir) {
     // A build without its copy still has somewhere to send the reader.
-    void shell.openExternal(`${WEBSITE}docs/${hash ? `#${hash}` : ''}`).catch(() => {});
+    const query = docsTheme ? `?theme=${docsTheme}` : '';
+    void shell.openExternal(`${WEBSITE}docs/${query}${hash ? `#${hash}` : ''}`).catch(() => {});
     return null;
   }
-  const win = createDocsWindow(siteDir, hash);
+  const win = createDocsWindow(siteDir, hash, docsTheme);
   docsWindow = { win, siteDir };
   win.on('closed', () => {
     if (docsWindow?.win === win) docsWindow = null;

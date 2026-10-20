@@ -49,6 +49,8 @@ export const IPC = {
   rasterDone: 'raster:done',
   /** Open the docs window, optionally at one feature's anchor. */
   docsOpen: 'docs:open',
+  /** The editor chrome's resolved theme, so the docs window can match it. */
+  docsTheme: 'docs:theme',
   keynoteImport: 'keynote:import',
   pptxImport: 'pptx:import',
   exportBundle: 'export:bundle',

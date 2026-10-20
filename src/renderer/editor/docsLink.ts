@@ -8,6 +8,25 @@ export function openDocs(anchor?: string): void {
   void (window.api as Partial<Window['api']>).openDocs?.(anchor);
 }
 
+/**
+ * Keep the docs window in the editor chrome's theme. uiTheme.ts sets the
+ * resolved theme on <html> whichever way it changes — the DeckWerk menu,
+ * another window, the OS appearance under System — so that attribute is what
+ * is followed. The desktop bridge alone listens; the browser editor passes
+ * the theme on the tab's URL when it opens one (netApi).
+ */
+export function followUiThemeForDocs(): void {
+  const report = (window.api as Partial<Window['api']>).setDocsTheme;
+  if (!report) return;
+  const root = document.documentElement;
+  const send = (): void => {
+    const theme = root.dataset.uiTheme;
+    if (theme === 'dark' || theme === 'light') report(theme);
+  };
+  send();
+  new MutationObserver(send).observe(root, { attributes: true, attributeFilter: ['data-ui-theme'] });
+}
+
 /** Cmd+? (Shift+Cmd+/) as on macOS, or F1 as everywhere else. */
 export function isDocsShortcut(event: KeyboardEvent): boolean {
   if (event.key === 'F1') return !event.metaKey && !event.ctrlKey && !event.altKey;

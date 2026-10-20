@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IPC } from '../src/shared/ipc.js';
 import { closePopover } from '../src/renderer/editor/ui.js';
 import { createDeckWerkButton } from '../src/renderer/editor/aboutDialog.js';
-import { docsLinkButton, isDocsShortcut } from '../src/renderer/editor/docsLink.js';
+import { docsLinkButton, followUiThemeForDocs, isDocsShortcut } from '../src/renderer/editor/docsLink.js';
 import { installNetApi } from '../src/renderer/collab/netApi.js';
 
 /**
@@ -90,6 +90,21 @@ describe('DeckWerk Docs in the editor', () => {
       ['/docs/', '_blank', 'noopener'],
       ['/docs/#animations', '_blank', 'noopener'],
     ]);
+    // In the editor's theme, once it has one.
+    document.documentElement.dataset.uiTheme = 'light';
+    await window.api.openDocs('rulers');
+    expect(open).toHaveBeenLastCalledWith('/docs/?theme=light#rulers', '_blank', 'noopener');
+  });
+
+  it('tells the desktop docs window the editor\'s theme, and every change of it', async () => {
+    const setDocsTheme = vi.fn();
+    Object.assign(window, { api: { setDocsTheme } });
+    Object.assign(globalThis, { MutationObserver: dom.window.MutationObserver });
+    document.documentElement.dataset.uiTheme = 'dark';
+    followUiThemeForDocs();
+    expect(setDocsTheme.mock.calls).toEqual([['dark']]);
+    document.documentElement.dataset.uiTheme = 'light';
+    await vi.waitFor(() => expect(setDocsTheme.mock.calls).toEqual([['dark'], ['light']]));
   });
 
   it('deep-links the Build panel\'s "?" to the animations', () => {

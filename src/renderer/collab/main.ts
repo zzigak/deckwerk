@@ -21,6 +21,7 @@ import {
 import { showPdfExportDialog } from '../editor/pdfExportDialog.js';
 import { HistoryPanel } from '../editor/historyPanel.js';
 import { MediaPanel, installMediaDrop } from '../editor/mediaPanel.js';
+import { ObjectList } from '../editor/objectList.js';
 import {
   createShapeInsertPicker,
   createTableInsertPicker,
@@ -278,6 +279,7 @@ const mediaPanel = new MediaPanel(el('media'), store, {
 installMediaDrop(el('canvas'), store, mediaPanel);
 const rail = new SlideRail(el('rail'), store);
 rail.onStatus = setStatusMessage;
+const objectList = new ObjectList(el('objects'), store);
 // The CSS buffer backs the Theme panel and live theme sync. Like the desktop
 // app it has no sidebar tab of its own — theme.css is edited on disk or
 // through theme adoption, not in this UI.
@@ -1119,6 +1121,7 @@ function buildTabs(): void {
     b.addEventListener('click', () => showPanel(panel.id));
     tabs.appendChild(b);
   }
+  tabs.after(objectList.toggle);
   showPanel('inspector');
 }
 

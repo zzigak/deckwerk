@@ -25,7 +25,7 @@ import { AgentBridge, type HtmlSyncOutcome } from './agentBridge.js';
 import { AgentPanel } from './agentPanel.js';
 import { createDeckWerkButton } from './aboutDialog.js';
 import { installSettingsShortcut } from './settingsDialog.js';
-import { followUiThemeForDocs } from './docsLink.js';
+import { docsToolbarButton, followUiThemeForDocs } from './docsLink.js';
 import { trackPreviewFrameRecovery } from '../player/previewFrameRecovery.js';
 import { CANVAS_NOTICE_EVENT, EditorCanvas } from './canvas.js';
 import { CssEditor } from './cssEditor.js';
@@ -608,6 +608,7 @@ function buildToolbar(): void {
   right.append(
     secondaryActions,
     compactSecondary,
+    docsToolbarButton(),
     createToolbarSplitButton(
       'Present',
       () => void startPresentation(),

@@ -12,7 +12,7 @@ import { SpeakerNotesDrawer } from '../editor/speakerNotesDrawer.js';
 import { CanvasRulers } from '../editor/rulers.js';
 import { createDeckWerkButton } from '../editor/aboutDialog.js';
 import { installSettingsShortcut } from '../editor/settingsDialog.js';
-import { bindDocsShortcut } from '../editor/docsLink.js';
+import { bindDocsShortcut, docsToolbarButton } from '../editor/docsLink.js';
 import { setCommentAuthor, setCommentLinks } from '../editor/comments.js';
 import { findComment } from '@shared/comments.js';
 import { CssEditor } from '../editor/cssEditor.js';
@@ -1097,6 +1097,7 @@ function buildToolbar(): void {
     divider(),
     secondaryActions,
     ...(compactSecondary ? [compactSecondary] : []),
+    docsToolbarButton(),
     createToolbarSplitButton(
       'Present',
       () => startPresentation(),

@@ -25,6 +25,7 @@ import { HistoryPanel } from '../editor/historyPanel.js';
 import { MediaPanel, installMediaDrop } from '../editor/mediaPanel.js';
 import { ObjectList } from '../editor/objectList.js';
 import {
+  createPenButton,
   createShapeInsertPicker,
   createTableInsertPicker,
   insertText,
@@ -980,6 +981,7 @@ function buildToolbar(): void {
     // Straight into the new box, its placeholder selected: typing replaces it.
     barIconButton('Text', TEXT_ICON, () => canvas.beginTextEdit(insertText(store).id)),
     createShapeInsertPicker(store, { drawPath: () => canvas.startPen() }),
+    createPenButton(canvas),
     createTableInsertPicker(store),
     barIconButton('Code', CODE_ICON, () => insertCode(store)),
     createChartInsertPicker(store),

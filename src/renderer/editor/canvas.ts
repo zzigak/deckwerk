@@ -1,5 +1,5 @@
 import { openContextMenu } from './contextMenuPlacement.js';
-import type { Deck, ShapeEl, Slide, SlideElement, TextEl } from '@shared/deck.js';
+import type { Deck, ShapeEl, Slide, SlideElement, StrokeStyle, TextEl } from '@shared/deck.js';
 import { NEW_MEDIA_FIT } from '@shared/deck.js';
 import { lineSpacingValue } from '@shared/lineHeight.js';
 import { canHoldText, shapeToTextBox } from '@shared/shapeText.js';
@@ -1113,6 +1113,10 @@ export class EditorCanvas {
    * where it would open its points for editing.
    */
   private penFinishedAt = Number.NEGATIVE_INFINITY;
+  /** How the pen draws its next path; the Pen button's menu chooses it. */
+  penStyle: StrokeStyle = 'pen';
+  /** Notified when the pen is taken up or put down, so its button can show it. */
+  onPenToolChange?: (drawing: boolean) => void;
   /**
    * The path shape whose points are being edited (double-click a path, or
    * Edit points), and which of its points is selected: `sub` is the run,
@@ -3793,9 +3797,16 @@ export class EditorCanvas {
     this.pen = new PenDraft(slide.id);
     pathKeysOwner = this;
     this.host.classList.add('pen-tool');
+    this.onPenToolChange?.(true);
     this.store.clearSelection();
     this.redrawOverlay();
     this.notice('Click to add points, drag to curve. Click the first point to close the shape; Return to finish a line.');
+  }
+
+  /** The Pen button: take the pen up, or put it down, finishing a line. */
+  togglePen(): void {
+    if (this.pen) this.finishPen(false);
+    else this.startPen();
   }
 
   /** Whether the pen is drawing. */
@@ -3808,6 +3819,7 @@ export class EditorCanvas {
     if (!this.pen) return;
     this.pen = null;
     this.host.classList.remove('pen-tool');
+    this.onPenToolChange?.(false);
     this.redrawOverlay();
     // Take the pen's instructions out of the status bar.
     this.notice('');
@@ -3824,7 +3836,7 @@ export class EditorCanvas {
     const run = pen.result(closed);
     const index = this.store.get().deck.slides.findIndex((slide) => slide.id === pen.slideId);
     if (!run || index < 0) return;
-    insertPath(this.store, index, run);
+    insertPath(this.store, index, run, this.penStyle);
   }
 
   private penPointerDown(ev: PointerEvent, point: XY, secondClick: boolean): void {
@@ -8169,7 +8181,7 @@ function sameStructure(a: Slide, b: Slide, ignoreHtml = false): boolean {
       if (
         x.shape !== y.shape || x.fill !== y.fill || x.stroke !== y.stroke ||
         x.strokeWidth !== y.strokeWidth || x.radius !== y.radius ||
-        x.arrowStart !== y.arrowStart || x.arrowEnd !== y.arrowEnd ||
+        x.arrowStart !== y.arrowStart || x.arrowEnd !== y.arrowEnd || x.strokeStyle !== y.strokeStyle ||
         Boolean(x.control) !== Boolean(y.control)
       ) return false;
     }

@@ -9,7 +9,7 @@ import { setIdSuffix } from '@shared/geometry.js';
 import { CANVAS_NOTICE_EVENT, EditorCanvas } from '../editor/canvas.js';
 import { SpeakerNotesDrawer } from '../editor/speakerNotesDrawer.js';
 import { createDeckWerkButton } from '../editor/aboutDialog.js';
-import { bindDocsShortcut } from '../editor/docsLink.js';
+import { bindDocsShortcut, docsToolbarButton } from '../editor/docsLink.js';
 import { setCommentAuthor, setCommentLinks } from '../editor/comments.js';
 import { findComment } from '@shared/comments.js';
 import { CssEditor } from '../editor/cssEditor.js';
@@ -1055,6 +1055,7 @@ function buildToolbar(): void {
     divider(),
     secondaryActions,
     ...(compactSecondary ? [compactSecondary] : []),
+    docsToolbarButton(),
     createToolbarSplitButton(
       'Present',
       () => startPresentation(),

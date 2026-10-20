@@ -1,9 +1,13 @@
 import { JSDOM } from 'jsdom';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { IPC } from '../src/shared/ipc.js';
 import { closePopover } from '../src/renderer/editor/ui.js';
 import { createDeckWerkButton } from '../src/renderer/editor/aboutDialog.js';
-import { docsLinkButton, followUiThemeForDocs, isDocsShortcut } from '../src/renderer/editor/docsLink.js';
+import {
+  docsLinkButton, docsShortcut, docsToolbarButton, followUiThemeForDocs, isDocsShortcut,
+} from '../src/renderer/editor/docsLink.js';
 import { installNetApi } from '../src/renderer/collab/netApi.js';
 
 /**
@@ -105,6 +109,24 @@ describe('DeckWerk Docs in the editor', () => {
     expect(setDocsTheme.mock.calls).toEqual([['dark']]);
     document.documentElement.dataset.uiTheme = 'light';
     await vi.waitFor(() => expect(setDocsTheme.mock.calls).toEqual([['dark'], ['light']]));
+  });
+
+  it('puts a Docs button in both editors\' toolbars, just before Present', () => {
+    const openDocs = vi.fn();
+    Object.assign(window, { api: { openDocs } });
+    const button = docsToolbarButton();
+    expect(button.getAttribute('aria-label')).toBe('DeckWerk Docs');
+    expect(button.title).toBe(`DeckWerk Docs (${docsShortcut().label})`);
+    expect(button.querySelector('svg')).not.toBeNull();
+    button.click();
+    expect(openDocs).toHaveBeenCalledWith(undefined);
+
+    expect(docsShortcut('MacIntel')).toEqual({ label: 'Cmd+?', keys: 'Meta+Shift+?' });
+    expect(docsShortcut('Linux x86_64')).toEqual({ label: 'F1', keys: 'F1' });
+    for (const file of ['src/renderer/editor/main.ts', 'src/renderer/collab/main.ts']) {
+      const source = readFileSync(join(process.cwd(), file), 'utf8');
+      expect(source, file).toMatch(/docsToolbarButton\(\),\s*createToolbarSplitButton\(\s*'Present'/);
+    }
   });
 
   it('deep-links the Build panel\'s "?" to the animations', () => {

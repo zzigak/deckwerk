@@ -135,6 +135,11 @@ body.welcome-mode .toolbar-expanded-file-actions { display: inline-flex; }
 }
 
 .bar-icon { flex: none; color: var(--muted); }
+/* Icon only: it takes its height from its labelled neighbours in the group
+   rather than from the icon, so it lines up with them at any font size. */
+.docs-toolbar-button { align-self: stretch; padding: 0 7px; }
+.docs-toolbar-button:hover .bar-icon,
+.docs-toolbar-button:focus-visible .bar-icon { color: var(--text); }
 
 button {
   padding: 5px 11px;

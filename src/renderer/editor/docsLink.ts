@@ -46,6 +46,34 @@ export function bindDocsShortcut(): void {
   });
 }
 
+const DOCS_ICON =
+  '<svg class="bar-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">'
+  + '<circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.4"/>'
+  + '<path d="M6.2 6.3a1.9 1.9 0 0 1 3.7.5c0 1.3-1.9 1.6-1.9 2.8" fill="none" stroke="currentColor"'
+  + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
+  + '<circle cx="8" cy="11.6" r=".85" fill="currentColor"/></svg>';
+
+/** The docs shortcut as this platform writes it, and as aria-keyshortcuts. */
+export function docsShortcut(platform = navigator.platform ?? ''): { label: string; keys: string } {
+  return /Mac|iPhone|iPad/.test(platform)
+    ? { label: 'Cmd+?', keys: 'Meta+Shift+?' }
+    : { label: 'F1', keys: 'F1' };
+}
+
+/** The toolbar's own way to the docs, beside Present: a "?" in a circle. */
+export function docsToolbarButton(): HTMLButtonElement {
+  const shortcut = docsShortcut();
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'bar-icon-button docs-toolbar-button';
+  button.innerHTML = DOCS_ICON;
+  button.title = `DeckWerk Docs (${shortcut.label})`;
+  button.setAttribute('aria-label', 'DeckWerk Docs');
+  button.setAttribute('aria-keyshortcuts', shortcut.keys);
+  button.addEventListener('click', () => openDocs());
+  return button;
+}
+
 /** A small "?" that opens the docs at one feature, for a panel header. */
 export function docsLinkButton(anchor: string, topic: string): HTMLButtonElement {
   const link = document.createElement('button');

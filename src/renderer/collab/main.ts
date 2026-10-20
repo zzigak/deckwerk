@@ -12,6 +12,7 @@ import { SpeakerNotesDrawer } from '../editor/speakerNotesDrawer.js';
 import { CanvasRulers } from '../editor/rulers.js';
 import { createDeckWerkButton } from '../editor/aboutDialog.js';
 import { installSettingsShortcut } from '../editor/settingsDialog.js';
+import { bindDocsShortcut } from '../editor/docsLink.js';
 import { setCommentAuthor, setCommentLinks } from '../editor/comments.js';
 import { findComment } from '@shared/comments.js';
 import { CssEditor } from '../editor/cssEditor.js';
@@ -430,6 +431,8 @@ document.addEventListener('keydown', (event) => {
     event.stopPropagation();
   }
 }, true);
+// The desktop app's Help menu owns this shortcut; a browser has no such menu.
+bindDocsShortcut();
 inspector.onEditLayouts = (layout) => designWorkspace.openLayoutEditor(layout);
 inspector.onPreviewSlide = (slide, label) => designWorkspace.previewSlideOnCanvas(slide, label);
 el('themePanel').appendChild(themePanel.element);

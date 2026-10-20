@@ -553,7 +553,7 @@ export const ActionSchema = z.object({
    * peak and paints the object over its neighbours while it is up.
    */
   value: z.union([z.number(), z.string()]).nullable().default(null),
-  /** Milliseconds an animated build takes (`"draw"`, `"dissolve"`, `"blur"`). */
+  /** Milliseconds an animated build takes (`"draw"`, `"dissolve"`, `"blur"`, `"pop"`). */
   duration: z.number().min(0).optional(),
   /**
    * The equation term a `terms` action or an emphasis (`pulse`, `jiggle`,
@@ -568,6 +568,10 @@ export const ActionSchema = z.object({
   color: z.string().optional(),
   /** How far a `pulse` (default 1.6) or a `pop` (default 1.3) enlarges its target at the peak. */
   scale: z.number().min(1).max(4).optional(),
+  /** On a `"pop"`: the size it grows from, as a fraction of its own (default 0.6). */
+  popFrom: z.number().min(0).max(1).optional(),
+  /** On a `"pop"`: the size it overshoots to before settling at 1 (default 1.06). */
+  popPeak: z.number().min(1).max(2).optional(),
 });
 
 export const TimelineEntrySchema = z.object({

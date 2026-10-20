@@ -130,7 +130,7 @@ if (stills.length) {
     const scale = box.w > 1480 ? ',scale=1480:-2' : '';
     const tmp = join(renders, `${id}.png`);
     ff('-i', png, '-vf', `crop=${box.w}:${box.h}:${box.x}:${box.y}${scale}`, tmp);
-    execFileSync('cwebp', ['-quiet', '-q', '82', tmp, '-o', join(out, `${id}.webp`)]);
+    execFileSync('cwebp', ['-quiet', '-metadata', 'none', '-q', '82', tmp, '-o', join(out, `${id}.webp`)]);
     record(id, 'still', box.w / 2, box.h / 2);
     console.log(`still ${id} ${box.w}x${box.h}`);
   }
@@ -151,7 +151,7 @@ if (wanted('contact-sheet')) {
   const keepW = Math.round(w * 0.75) - (Math.round(w * 0.75) % 2);
   const keep = Math.min(h, Math.round(w * 0.462)) - (Math.min(h, Math.round(w * 0.462)) % 2);
   ff('-i', sheet, '-vf', `crop=${keepW}:${keep}:0:0`, tmp);
-  execFileSync('cwebp', ['-quiet', '-q', '82', tmp, '-o', join(out, 'contact-sheet.webp')]);
+  execFileSync('cwebp', ['-quiet', '-metadata', 'none', '-q', '82', tmp, '-o', join(out, 'contact-sheet.webp')]);
   record('contact-sheet', 'still', keepW / 2, keep / 2);
   console.log(`still contact-sheet ${w}x${keep}`);
   rmSync(renders, { recursive: true, force: true });
@@ -279,10 +279,11 @@ if (clips.length) {
     const width = Math.min(800, box.w - (box.w % 2));
     const filter = `crop=${box.w}:${box.h}:${box.x}:${box.y},scale=${width}:-2:flags=lanczos`;
     ff('-i', raw, '-vf', `${filter},format=yuv420p`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '27',
-      '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', join(out, `${id}.mp4`));
+      '-profile:v', 'high', '-pix_fmt', 'yuv420p', '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:v', '+bitexact',
+      '-movflags', '+faststart', '-an', join(out, `${id}.mp4`));
     const poster = join(work, 'poster.png');
     ff('-sseof', '-0.1', '-i', raw, '-frames:v', '1', '-vf', filter, poster);
-    execFileSync('cwebp', ['-quiet', '-q', '80', poster, '-o', join(out, `${id}.webp`)]);
+    execFileSync('cwebp', ['-quiet', '-metadata', 'none', '-q', '80', poster, '-o', join(out, `${id}.webp`)]);
     // The stage drew the slide at W/1920 of its size.
     record(id, 'clip', (box.w / S) / 2, (box.h / S) / 2);
     const size = statSync(join(out, `${id}.mp4`)).size;

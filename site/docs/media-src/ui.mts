@@ -79,7 +79,7 @@ async function shot(id: string, box: Box, pad = 0, page: Cdp = cdp, size = { w: 
   const { data } = await page.call('Page.captureScreenshot', { format: 'png', clip: { x, y, width: w, height: h, scale: 1 } });
   const png = join(work, `${id}.png`);
   writeFileSync(png, Buffer.from(data, 'base64'));
-  execFileSync('cwebp', ['-quiet', '-q', '86', png, '-o', join(out, `${id}.webp`)]);
+  execFileSync('cwebp', ['-quiet', '-metadata', 'none', '-q', '86', png, '-o', join(out, `${id}.webp`)]);
   const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
   manifest[id] = { kind: 'still', w, h };
   writeFileSync(manifestPath, `${JSON.stringify(Object.fromEntries(Object.entries(manifest).sort(([a], [b]) => a.localeCompare(b))), null, 1)}\n`);
@@ -415,6 +415,16 @@ const scenes: Record<string, () => Promise<void>> = {
     await mark();
     await clickText('#toolbar button', 'Agent…');
     await wait(1200);
+    // The panel names the deck folder, here a temporary one on this machine;
+    // the picture shows a made-up one instead.
+    await cdp.evaluate(`(() => {
+      const deck = ${JSON.stringify(join(work, 'deck'))};
+      for (const node of document.querySelectorAll('.agent-chat-panel *')) {
+        if (node.children.length === 0 && node.textContent.includes(deck)) node.textContent = '~/Talks/results-talk';
+        if ('value' in node && typeof node.value === 'string' && node.value.includes(deck)) node.value = '~/Talks/results-talk';
+      }
+    })()`);
+    await wait(200);
     await shot('agent-desktop', (await layer('.agent-chat-panel'))!, 6);
     await clickText('#toolbar button', 'Agent…');
   },

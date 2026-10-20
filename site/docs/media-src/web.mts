@@ -56,7 +56,7 @@ async function shot(page: typeof cdp, id: string, box: Box, pad = 0, size = { w:
   const { data } = await page.call('Page.captureScreenshot', { format: 'png', clip: { x, y, width: w, height: h, scale: 1 } });
   const png = join(session.decksRoot, `${id}.png`);
   writeFileSync(png, Buffer.from(data, 'base64'));
-  execFileSync('cwebp', ['-quiet', '-q', '86', png, '-o', join(out, `${id}.webp`)]);
+  execFileSync('cwebp', ['-quiet', '-metadata', 'none', '-q', '86', png, '-o', join(out, `${id}.webp`)]);
   const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : {};
   manifest[id] = { kind: 'still', w, h };
   writeFileSync(manifestPath, `${JSON.stringify(Object.fromEntries(Object.entries(manifest).sort(([a], [b]) => a.localeCompare(b))), null, 1)}\n`);

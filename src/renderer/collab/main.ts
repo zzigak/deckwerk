@@ -722,7 +722,17 @@ function startPresentation(speakerView = false, pairPhone = false): void {
     deckId!,
     range?.start ?? slideIndex,
     () => ({ deck: store.get().deck, themeCss: cssEditor.getValue() }),
-    { endSlideIndex: range?.end, speakerView, onStatus: setStatusMessage, pairPhone },
+    {
+      endSlideIndex: range?.end,
+      speakerView,
+      onStatus: setStatusMessage,
+      pairPhone,
+      // Leave the show where it was, not where it started.
+      onEnd: (slideId) => {
+        const index = store.get().deck.slides.findIndex((slide) => slide.id === slideId);
+        if (index >= 0) store.selectSlide(index);
+      },
+    },
   );
 }
 

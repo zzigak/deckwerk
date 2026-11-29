@@ -163,6 +163,16 @@ function announceExit(): void {
   bus?.post({ kind: 'bye' });
 }
 
+/**
+ * Tell the editor tab which slide is showing, so ending the show — by any
+ * route, Escape out of fullscreen included — lands the editor there.
+ */
+function reportShownSlide(): void {
+  if (!embedded) return;
+  const slideId = deck?.slides[lastState.cursor.slide]?.id;
+  if (slideId) window.parent.postMessage({ type: 'present-at', slideId }, location.origin);
+}
+
 function exitPresentation(): void {
   announceExit();
   phoneLink?.close();
@@ -207,6 +217,7 @@ function publishState(cursor: Cursor, steps: number): void {
   };
   bus?.post({ kind: 'state', state: lastState });
   phoneLink?.publishState(lastState);
+  reportShownSlide();
 }
 
 function toggleBlank(): void {
@@ -434,6 +445,7 @@ bus?.subscribe((message) => {
     lastState = message.state;
     speaker?.setState(message.state);
     phoneLink?.publishState(message.state);
+    reportShownSlide();
     return;
   }
   if (message.kind === 'swap') {
@@ -460,6 +472,7 @@ bus?.subscribe((message) => {
   if (command.type === 'next') advance();
   else if (command.type === 'prev') retreat();
   else if (command.type === 'toggleBlank') toggleBlank();
+  else if (command.type === 'videoRate') player.changeVideoRate(command.change);
   else if (command.type === 'goTo') {
     player.goToSlide(range
       ? Math.min(Math.max(command.slide, range.start), range.end)

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; font-src 'self' data: deck:; connect-src 'self' ws://127.0.0.1:*; frame-src http://127.0.0.1:* deck:; img-src 'self' deck: data:; media-src 'self' deck:; style-src 'self' 'unsafe-inline' deck:; script-src 'self'" />
+    <title>DeckWerk</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon-ptKI0yhE.svg" />
+    <script type="module" crossorigin src="../assets/editor-DBjKiSJg.js"></script>
+    <link rel="modulepreload" crossorigin href="../assets/geometry-O0Ie_Rgf.js">
+    <link rel="modulepreload" crossorigin href="../assets/render-c9n1babG.js">
+    <link rel="modulepreload" crossorigin href="../assets/previewPoster-FV6GijU0.js">
+    <link rel="modulepreload" crossorigin href="../assets/morph-BH-NeZVU.js">
+    <link rel="modulepreload" crossorigin href="../assets/imageDecode-CGl5jdf-.js">
+    <link rel="stylesheet" crossorigin href="../assets/render-CyMciCiZ.css">
+    <link rel="stylesheet" crossorigin href="../assets/previewPoster-BawS6Dnd.css">
+    <link rel="stylesheet" crossorigin href="../assets/editor-C3twS_zq.css">
+    <link rel="stylesheet" crossorigin href="../assets/appChrome-DYNVYp_a.css">
+  </head>
+  <body>
+    <div id="app">
+      <header id="toolbar"></header>
+      <div id="body">
+        <aside id="rail"></aside>
+        <main id="canvas"></main>
+        <aside id="side">
+          <nav id="side-tabs"></nav>
+          <div id="side-panels">
+            <div id="inspector" class="side-panel"></div>
+            <div id="themePanel" class="side-panel" hidden></div>
+            <div id="timeline" class="side-panel" hidden></div>
+            <div id="history" class="side-panel" hidden></div>
+            <div id="theme" class="side-panel" hidden></div>
+          </div>
+        </aside>
+      </div>
+      <footer id="status" data-native-copy></footer>
+    </div>
+  </body>
+</html>

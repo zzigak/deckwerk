@@ -31,6 +31,7 @@ import type {
   MediaInfo,
   OperationProgress,
   PdfExportRequest,
+  PhoneRemoteInfo,
   PresentationCommand,
   PresentationState,
   PresentOptions,
@@ -248,6 +249,9 @@ const api = {
     on(IPC.presentCommand, fn),
   onPresentState: (fn: (state: PresentationState) => void): (() => void) =>
     on(IPC.presentState, fn),
+  startPhoneRemote: (): Promise<PhoneRemoteInfo> => ipcRenderer.invoke(IPC.presentPhoneRemote),
+  onPhoneRemoteClients: (fn: (count: number) => void): (() => void) =>
+    on(IPC.presentPhoneRemoteClients, fn),
   editPresentNotes: (slideId: string, notes: string): void =>
     ipcRenderer.send(IPC.presentNotesEdit, { slideId, notes }),
   onPresentNotesEdit: (fn: (edit: { slideId: string; notes: string }) => void): (() => void) =>

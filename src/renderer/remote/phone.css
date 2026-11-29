@@ -1,0 +1,18 @@
+/* The desktop app's phone remote page (main.ts): the collab remote view is the
+   whole page here, plus a line that says when the laptop is out of reach. */
+
+html, body { margin: 0; height: 100%; background: var(--bg); }
+
+.phone-remote-status {
+  position: fixed;
+  z-index: 10003;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: 14px/1.3 system-ui, sans-serif;
+}

@@ -51,6 +51,10 @@ export const IPC = {
   presentCommand: 'present:command',
   presentState: 'present:state',
   presentNotesEdit: 'present:notesEdit',
+  /** Start (or show) the phone remote for the running presentation. */
+  presentPhoneRemote: 'present:phoneRemote',
+  /** How many phones hold the remote, whenever that changes. */
+  presentPhoneRemoteClients: 'present:phoneRemoteClients',
   /** The show ended; carries the slide index it was on, for the editor to land on. */
   presentEnded: 'present:ended',
   trimOpen: 'trim:open',
@@ -255,6 +259,15 @@ export type PresentationCommand =
   | { type: 'goTo'; slide: number }
   /** The presenter's video speed for the current slide (`>` / `<` / `=`). */
   | { type: 'videoRate'; change: 'faster' | 'slower' | 'normal' };
+
+/** Where a phone opens the remote for a running presentation (src/main/phoneRemote.ts). */
+export interface PhoneRemoteInfo {
+  /** One URL per network address, best first; the QR code encodes the first. */
+  urls: string[];
+  qrSvg: string;
+  /** Phones connected right now. */
+  clients: number;
+}
 
 export interface PresentationState {
   cursor: { slide: number; step: number };

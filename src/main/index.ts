@@ -34,6 +34,7 @@ import type {
   ImportedAsset,
   PresentationImportResult,
   OperationProgress,
+  PhoneRemoteInfo,
   PresentationCommand,
   PresentationState,
   PdfExportRequest,
@@ -69,7 +70,8 @@ import { exportDeck } from './exportDeck.js';
 import { writeExportThumbnail } from './exportThumbnail.js';
 import { probeMedia, runTrim } from './ffmpeg.js';
 import { attachRendererHealth } from './windowHealth.js';
-import { POSTER_HOST, posterFor, printStillFor } from './posterCache.js';
+import { POSTER_HOST, posterCacheDir, posterFor, printStillFor } from './posterCache.js';
+import { PhoneRemote } from './phoneRemote.js';
 import { showOpenDialog, showSaveDialog } from './dialogs.js';
 import { importKeynote } from './keynoteImport.js';
 import { importPowerPoint } from './pptxImport.js';
@@ -159,6 +161,8 @@ let collabOwner: DeckWindowState | null = null;
 let agentSessionReturn: Promise<void> | null = null;
 let quitting = false;
 const localAgents = new LocalAgentRegistry();
+/** The phone remote of each running presentation, started from Speaker View (phoneRemote.ts). */
+const phoneRemotes = new Map<DeckWindowState, PhoneRemote>();
 let desktopAgentParticipantId: string | null = null;
 
 localAgents.subscribe((state, participantId) => {
@@ -196,6 +200,7 @@ function endShowWhenClosed(state: DeckWindowState, win: BrowserWindow): void {
     state.presentationDisplays = null;
     if (state.present && !state.present.isDestroyed()) state.present.close();
     if (state.presenter && !state.presenter.isDestroyed()) state.presenter.close();
+    stopPhoneRemote(state);
   });
 }
 
@@ -583,6 +588,7 @@ function watchDeck(state: DeckWindowState): void {
         const css = await loadTheme(state.session.dir, state.session.deck.theme);
         state.themeCss = css;
         for (const win of windowsOf(state)) win.webContents.send(IPC.themeCss, css);
+        void phoneRemotes.get(state)?.pushTheme();
       }, 200);
     };
     // notes.md is the hand-editable mirror of the slides' notes. A change goes
@@ -656,6 +662,14 @@ function watchDeck(state: DeckWindowState): void {
   }
 }
 
+/** End the phone remote with the presentation that started it. */
+function stopPhoneRemote(state: DeckWindowState): void {
+  const remote = phoneRemotes.get(state);
+  if (!remote) return;
+  phoneRemotes.delete(state);
+  void remote.stop();
+}
+
 /** Push deck changes to one document's windows so they never show stale content. */
 function broadcastDeck(state: DeckWindowState, except?: BrowserWindow | null): void {
   if (!state.session) return;
@@ -663,6 +677,7 @@ function broadcastDeck(state: DeckWindowState, except?: BrowserWindow | null): v
     if (win === except) continue;
     win.webContents.send(IPC.deckState, state.session);
   }
+  phoneRemotes.get(state)?.pushDeck();
 }
 /**
  * A deck folder named on the command line, if any. Used by `npm run dev -- <dir>`
@@ -1353,6 +1368,43 @@ function registerHandlers(): void {
     if (!state) return;
     state.presentationState = presentation;
     state.presenter?.webContents.send(IPC.presentState, presentation);
+    phoneRemotes.get(state)?.pushState(presentation);
+  });
+  ipcMain.handle(IPC.presentPhoneRemote, async (event): Promise<PhoneRemoteInfo> => {
+    const state = requireOwner(event);
+    if (!state.present || state.present.isDestroyed()) throw new Error('No presentation is running');
+    let remote = phoneRemotes.get(state);
+    if (!remote) {
+      remote = new PhoneRemote({
+        deck: () => state.session?.deck ?? null,
+        deckDir: () => state.session?.dir ?? null,
+        theme: async () => {
+          const s = state.session;
+          return state.themeCss ?? (s ? loadTheme(s.dir, s.deck.theme) : '');
+        },
+        state: () => state.presentationState,
+        // The same route as Speaker View's own buttons; a phone cannot end the show.
+        command: (command) => state.present?.webContents.send(IPC.presentCommand, command),
+        poster: async (src, time) => {
+          const s = state.session;
+          if (!s) return null;
+          const name = await posterFor(resolveAsset(s.dir, src), time);
+          return name ? join(posterCacheDir(), name) : null;
+        },
+        onClients: (count) => {
+          for (const win of [state.presenter, state.present]) {
+            if (win && !win.isDestroyed()) win.webContents.send(IPC.presentPhoneRemoteClients, count);
+          }
+        },
+      }, {
+        rendererDir: join(import.meta.dirname, '../renderer'),
+        // Tests pin the advertised address; a machine with no network has none.
+        addresses: process.env['DECKWERK_PHONE_REMOTE_ADDRESSES']?.split(',').filter(Boolean),
+      });
+      await remote.start();
+      phoneRemotes.set(state, remote);
+    }
+    return remote.info();
   });
   ipcMain.on(IPC.presentNotesEdit, (event, edit: { slideId: string; notes: string }) => {
     const state = ownerOf(event.sender);

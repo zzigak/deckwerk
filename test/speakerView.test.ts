@@ -373,6 +373,7 @@ describe('desktop Speaker View window', () => {
     const sent: PresentationCommand[] = [];
     let deckListener: ((session: { deck: Deck }) => void) | null = null;
     let stateListener: ((state: PresentationState) => void) | null = null;
+    let phoneClients: ((count: number) => void) | null = null;
     const deck = deckOf(['Opening', 'Middle', 'Close']);
     vi.stubGlobal('api', {
       assetUrl: (src: string) => src,
@@ -382,6 +383,8 @@ describe('desktop Speaker View window', () => {
       onPresentState: (fn: (state: PresentationState) => void) => { stateListener = fn; },
       sendPresentCommand: (command: PresentationCommand) => sent.push(command),
       editPresentNotes: vi.fn(),
+      startPhoneRemote: async () => ({ urls: ['http://192.168.1.20:5810/abc/'], qrSvg: '<svg></svg>', clients: 0 }),
+      onPhoneRemoteClients: (fn: (count: number) => void) => { phoneClients = fn; },
     });
 
     vi.resetModules();
@@ -405,6 +408,18 @@ describe('desktop Speaker View window', () => {
     document.querySelector<HTMLButtonElement>('.speaker-swap')!.click();
     document.querySelector<HTMLButtonElement>('.speaker-end')!.click();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }));
+    expect(sent.map((command) => command.type)).toEqual(['swapDisplays', 'exit', 'next']);
+
+    // The phone remote: P shows its address, and the button counts the phones.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', cancelable: true }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.querySelector('.phone-remote-urls')!.textContent).toBe('http://192.168.1.20:5810/abc/');
+    phoneClients!(1);
+    expect(document.querySelector('.speaker-phone-remote')!.textContent).toBe('Phone remote · 1');
+    expect(document.querySelector('.phone-remote-count')!.textContent).toBe('A phone is connected.');
+    // Arrows inside the dialog stay there rather than moving the show.
+    document.querySelector<HTMLElement>('.phone-remote-dialog')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
     expect(sent.map((command) => command.type)).toEqual(['swapDisplays', 'exit', 'next']);
 
     vi.unstubAllGlobals();

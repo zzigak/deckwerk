@@ -43,3 +43,26 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
   .overview-open .speaker-layout { grid-template-columns: minmax(0, 1fr); }
   .overview-open .speaker-sidebar { display: none; }
 }
+
+/* --- the phone remote's QR code (phoneRemoteDialog.ts) --------------------- */
+
+.phone-remote-dialog { width: min(440px, calc(100vw - 56px)); }
+.phone-remote-dialog p { margin: 0; }
+.phone-remote-qr {
+  width: min(280px, 70vw);
+  margin: 4px auto;
+  padding: 10px;
+  background: #fff;
+  line-height: 0;
+}
+.phone-remote-qr svg { width: 100%; height: auto; }
+.phone-remote-urls {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 13px var(--mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.phone-remote-urls li + li { color: var(--muted); }
+.phone-remote-count { color: var(--muted); }
